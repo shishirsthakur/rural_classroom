@@ -1,0 +1,709 @@
+/* Rural Classroom - Full Screen Slides Layout */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #f5f5f5;
+    overflow: hidden;
+    height: 100vh;
+}
+
+/* Main Grid Layout - Optimized for Full Screen Slides */
+.app-container {
+    display: grid;
+    grid-template-areas:
+        "header header"
+        "main chat"
+        "controls controls";
+    grid-template-rows: 80px 1fr 80px;
+    grid-template-columns: 1fr 350px;
+    height: 100vh;
+    gap: 0;
+}
+
+/* Header */
+.header {
+    grid-area: header;
+    background: white;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    border-bottom: 1px solid #e0e0e0;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+
+.class-info h1 {
+    font-size: 18px;
+    font-weight: 600;
+    color: #333;
+    margin-bottom: 2px;
+}
+
+.class-info p {
+    font-size: 13px;
+    color: #666;
+}
+
+.lesson-info {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 13px;
+    color: #666;
+}
+
+.header-actions {
+    display: flex;
+    gap: 12px;
+}
+
+/* Button Styles */
+.btn {
+    padding: 8px 16px;
+    border: none;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.btn-primary {
+    background: #4285f4;
+    color: white;
+}
+
+.btn-primary:hover:not(:disabled) {
+    background: #3367d6;
+}
+
+.btn-primary:disabled {
+    background: #4CAF50;
+    cursor: default;
+}
+
+.btn-secondary {
+    background: #f8f9fa;
+    color: #5f6368;
+    border: 1px solid #dadce0;
+}
+
+.btn-secondary:hover:not(:disabled) {
+    background: #e8eaed;
+}
+
+.btn-secondary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Main Slide Area - FULL SCREEN OPTIMIZED */
+.main-content {
+    grid-area: main;
+    background: white;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.slide-container {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #fafafa;
+    position: relative;
+    padding: 4px; /* Minimal padding for maximum space */
+}
+
+.slide-display {
+    width: 100%;
+    height: 100%;
+    background: white;
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+    /* Removed max-width and max-height for full screen */
+}
+
+.slide-content {
+    text-align: center;
+    padding: 20px;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+.slide-content h2 {
+    font-size: clamp(24px, 4vw, 48px); /* Responsive font size */
+    font-weight: 600;
+    color: #333;
+    margin-bottom: 16px;
+    line-height: 1.3;
+}
+
+.slide-content p {
+    font-size: clamp(14px, 2vw, 20px); /* Responsive font size */
+    color: #666;
+    line-height: 1.5;
+    max-width: 80%;
+    margin: 0 auto;
+}
+
+.slide-counter {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    background: rgba(0,0,0,0.7);
+    color: white;
+    padding: 8px 12px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    z-index: 10;
+}
+
+/* Chat Sidebar - Right */
+.chat-sidebar {
+    grid-area: chat;
+    background: white;
+    border-left: 1px solid #e0e0e0;
+    display: flex;
+    flex-direction: column;
+}
+
+.chat-header {
+    padding: 16px;
+    border-bottom: 1px solid #e0e0e0;
+    background: #f8f9fa;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.chat-header h3 {
+    font-weight: 600;
+    color: #333;
+    font-size: 14px;
+}
+
+.chat-status {
+    font-size: 12px;
+    color: #666;
+    background: #e8f0fe;
+    padding: 4px 8px;
+    border-radius: 12px;
+}
+
+.chat-status.live {
+    background: #e8f5e8;
+    color: #2e7d32;
+}
+
+.chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    background: #fafafa;
+}
+
+.chat-messages::-webkit-scrollbar {
+    width: 6px;
+}
+
+.chat-messages::-webkit-scrollbar-track {
+    background: #f1f1f1;
+}
+
+.chat-messages::-webkit-scrollbar-thumb {
+    background: #c1c1c1;
+    border-radius: 3px;
+}
+
+.message {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    background: white;
+    border-radius: 8px;
+    font-size: 14px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+}
+
+.message-author {
+    font-weight: 600;
+    color: #1976d2;
+    margin-bottom: 4px;
+    font-size: 13px;
+}
+
+.message-text {
+    color: #333;
+    line-height: 1.4;
+}
+
+.chat-input-area {
+    padding: 16px;
+    border-top: 1px solid #e0e0e0;
+    background: white;
+}
+
+.chat-input-group {
+    display: flex;
+    gap: 8px;
+}
+
+.chat-input {
+    flex: 1;
+    padding: 12px 16px;
+    border: 1px solid #dadce0;
+    border-radius: 20px;
+    font-size: 14px;
+    outline: none;
+    background: white;
+}
+
+.chat-input:focus {
+    border-color: #4285f4;
+    box-shadow: 0 0 0 2px rgba(66, 133, 244, 0.2);
+}
+
+.chat-input:disabled {
+    background: #f5f5f5;
+    color: #999;
+}
+
+.btn-send {
+    padding: 12px 16px;
+    background: #4285f4;
+    color: white;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    transition: background-color 0.2s;
+    min-width: 44px;
+    height: 44px;
+}
+
+.btn-send:hover:not(:disabled) {
+    background: #3367d6;
+}
+
+.btn-send:disabled {
+    background: #dadce0;
+    cursor: not-allowed;
+}
+
+/* Player Controls - Bottom */
+.player-controls {
+    grid-area: controls;
+    background: #202124;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    color: white;
+}
+.annotation-controls {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 0 16px;
+}
+
+.annotation-controls .control-btn.active {
+    background: rgba(255,255,255,0.3);
+}
+
+#colorPicker {
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+#brushSize {
+    width: 60px;
+}
+
+/* Canvas styling */
+#annotationCanvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 10;
+    cursor: crosshair;
+}
+
+/* Slide image styling */
+#slideImage {
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+/* Message styling */
+.message-success .message-author { color: #4CAF50; }
+.message-error .message-author { color: #f44336; }
+
+/* Landscape Optimization - FULL SCREEN SLIDES */
+@media screen and (orientation: landscape) {
+    /* ... your existing media queries ... */
+}
+
+.playback-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.control-btn {
+    background: none;
+    border: none;
+    color: white;
+    cursor: pointer;
+    padding: 12px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    transition: background-color 0.2s;
+    min-width: 44px;
+    height: 44px;
+}
+
+.control-btn:hover:not(:disabled) {
+    background: rgba(255,255,255,0.1);
+}
+
+.control-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.progress-area {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    margin: 0 24px;
+    max-width: 600px;
+}
+
+.time-display {
+    font-size: 12px;
+    color: #aaa;
+    min-width: 45px;
+    font-family: 'Courier New', monospace;
+}
+
+.progress-bar {
+    flex: 1;
+    height: 4px;
+    background: #5f6368;
+    border-radius: 2px;
+    overflow: hidden;
+    cursor: pointer;
+    position: relative;
+}
+
+.progress-bar:hover {
+    height: 6px;
+}
+
+.progress-filled {
+    height: 100%;
+    background: #4285f4;
+    width: 25%;
+    transition: width 0.1s ease;
+}
+
+.volume-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.volume-slider {
+    width: 80px;
+    height: 4px;
+    background: #5f6368;
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+    -webkit-appearance: none;
+}
+
+.volume-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px;
+    height: 12px;
+    background: #4285f4;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.teacher-controls {
+    display: flex;
+    gap: 8px;
+    margin-left: 24px;
+}
+
+.btn-teacher {
+    background: #1976d2;
+    color: white;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 4px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.btn-teacher:hover {
+    background: #1565c0;
+}
+
+/* Loading States */
+.loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #666;
+    font-size: 14px;
+    padding: 20px;
+}
+
+.spinner {
+    width: 20px;
+    height: 20px;
+    border: 2px solid #f3f3f3;
+    border-top: 2px solid #4285f4;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin-right: 8px;
+}
+
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+/* Offline Indicator */
+.offline-indicator {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    background: #ff9800;
+    color: white;
+    padding: 8px;
+    text-align: center;
+    font-size: 14px;
+    font-weight: 500;
+    z-index: 1000;
+    display: none;
+    animation: slideDown 0.3s ease;
+}
+
+@keyframes slideDown {
+    from { transform: translateY(-100%); }
+    to { transform: translateY(0); }
+}
+
+/* Landscape Optimization - FULL SCREEN SLIDES */
+@media screen and (orientation: landscape) {
+    .app-container {
+        grid-template-columns: 1fr 280px; /* Smaller chat width in landscape */
+    }
+
+    .slide-container {
+        padding: 2px; /* Even less padding in landscape */
+    }
+
+    .slide-content {
+        padding: 16px 32px; /* Optimized for landscape */
+    }
+
+    .slide-content h2 {
+        font-size: clamp(28px, 5vw, 56px); /* Larger in landscape */
+        margin-bottom: 20px;
+    }
+
+    .slide-content p {
+        font-size: clamp(16px, 2.5vw, 24px); /* Larger in landscape */
+        max-width: 90%; /* More width utilization */
+    }
+}
+
+/* Ultra-wide screen optimization */
+@media screen and (min-width: 1400px) {
+    .app-container {
+        grid-template-columns: 1fr 320px; /* Slightly larger chat on big screens */
+    }
+
+    .slide-content h2 {
+        font-size: clamp(32px, 4vw, 64px);
+    }
+
+    .slide-content p {
+        font-size: clamp(18px, 2vw, 28px);
+        max-width: 70%;
+    }
+}
+
+/* Medium landscape screens */
+@media screen and (orientation: landscape) and (min-width: 900px) and (max-width: 1399px) {
+    .app-container {
+        grid-template-columns: 1fr 300px;
+    }
+}
+
+/* Mobile Portrait - Responsive Stack */
+@media (max-width: 768px) {
+    .app-container {
+        grid-template-areas:
+            "header"
+            "main"
+            "controls"
+            "chat";
+        grid-template-columns: 1fr;
+        grid-template-rows: 60px 1fr 70px 250px;
+    }
+
+    .header {
+        padding: 0 16px;
+    }
+
+    .class-info h1 {
+        font-size: 16px;
+    }
+
+    .lesson-info {
+        display: none;
+    }
+
+    .slide-container {
+        padding: 6px;
+    }
+
+    .slide-content {
+        padding: 16px;
+    }
+
+    .slide-content h2 {
+        font-size: clamp(20px, 6vw, 32px);
+        margin-bottom: 12px;
+    }
+
+    .slide-content p {
+        font-size: clamp(14px, 4vw, 18px);
+        max-width: 95%;
+    }
+
+    .player-controls {
+        padding: 0 16px;
+    }
+
+    .progress-area {
+        margin: 0 16px;
+    }
+
+    .teacher-controls {
+        margin-left: 16px;
+    }
+
+    .chat-messages {
+        padding: 12px;
+    }
+
+    .message {
+        padding: 8px 10px;
+    }
+}
+
+@media (max-width: 480px) {
+    .header-actions {
+        gap: 8px;
+    }
+
+    .btn {
+        padding: 6px 12px;
+        font-size: 13px;
+    }
+
+    .slide-content h2 {
+        font-size: clamp(18px, 5vw, 28px);
+    }
+
+    .slide-content p {
+        font-size: clamp(13px, 3vw, 16px);
+    }
+
+    .playback-controls {
+        gap: 4px;
+    }
+
+    .control-btn {
+        padding: 8px;
+        min-width: 40px;
+        height: 40px;
+        font-size: 16px;
+    }
+
+    .progress-area {
+        margin: 0 12px;
+    }
+}
+
+/* Fullscreen mode for presentations */
+.slide-display.fullscreen-mode {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1000;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.slide-display.fullscreen-mode .slide-content {
+    padding: 40px;
+}
+
+.slide-display.fullscreen-mode .slide-content h2 {
+    font-size: clamp(36px, 6vw, 72px);
+}
+
+.slide-display.fullscreen-mode .slide-content p {
+    font-size: clamp(20px, 3vw, 32px);
+}
+
+/* High DPI screens */
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+    .slide-display {
+        box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+    }
+}
+
