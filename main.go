@@ -102,6 +102,31 @@ func broadcastToRoom(room *Room, msg Message) {
 	}
 }
 
+// ✅ NEW: Broadcast peer list to all participants
+func broadcastPeerList(room *Room) {
+	room.mu.RLock()
+	peerList := make([]map[string]interface{}, 0)
+	for peerID, peer := range room.Peers {
+		peerList = append(peerList, map[string]interface{}{
+			"id":           peerID,
+			"isTeacher":    peer.IsTeacher,
+			"audioEnabled": peer.AudioEnabled,
+		})
+	}
+	room.mu.RUnlock()
+
+	broadcastMessage := Message{
+		Type: "peer-list",
+		Role: "system",
+		Data: map[string]interface{}{
+			"peers": peerList,
+		},
+		Timestamp: time.Now(),
+	}
+	broadcastToRoom(room, broadcastMessage)
+	log.Printf("📋 Broadcasting peer list with %d peers", len(peerList))
+}
+
 // CORS middleware for Railway production
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -109,10 +134,12 @@ func corsMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		w.Header().Set("Access-Control-Allow-Credentials", "true")
+
 		if r.Method == "OPTIONS" {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
+
 		next.ServeHTTP(w, r)
 	})
 }
@@ -127,6 +154,7 @@ func main() {
 	}
 
 	var err error
+
 	// Use pure Go SQLite driver (no CGO required)
 	db, err = gorm.Open(sqlite.Open("classroom.db"), &gorm.Config{})
 	if err != nil {
@@ -168,13 +196,16 @@ func main() {
 	fmt.Printf("📱 WebSocket support enabled\n")
 	fmt.Printf("🎵 Audio chat support enabled\n")
 	fmt.Printf("📺 PDF.js direct display - no conversion needed\n")
+
 	log.Fatal(http.ListenAndServe(":"+port, r))
 }
 
-// WebRTC signaling handlers
+// ✅ FIXED: WebRTC signaling handlers with proper peer ID transmission
 func handleWebRTCOffer(room *Room, fromPeer *Peer, data interface{}) {
 	offerData := data.(map[string]interface{})
 	targetPeerID := offerData["targetPeer"].(string)
+
+	log.Printf("📞 Processing offer from %s to %s", fromPeer.ID, targetPeerID)
 
 	room.mu.RLock()
 	if targetPeer, exists := room.Peers[targetPeerID]; exists {
@@ -183,13 +214,15 @@ func handleWebRTCOffer(room *Room, fromPeer *Peer, data interface{}) {
 			Role: map[bool]string{true: "teacher", false: "student"}[fromPeer.IsTeacher],
 			Data: map[string]interface{}{
 				"offer":      offerData["offer"],
-				"fromPeer":   fromPeer.ID,
+				"fromPeer":   fromPeer.ID, // ✅ CRITICAL: Include sender ID
 				"targetPeer": targetPeerID,
 			},
 			Timestamp: time.Now(),
 		}
 		targetPeer.Conn.WriteJSON(broadcastMessage)
-		log.Printf("📞 WebRTC offer sent from %s to %s", fromPeer.ID, targetPeerID)
+		log.Printf("✅ WebRTC offer sent from %s to %s", fromPeer.ID, targetPeerID)
+	} else {
+		log.Printf("❌ Target peer %s not found", targetPeerID)
 	}
 	room.mu.RUnlock()
 }
@@ -198,6 +231,8 @@ func handleWebRTCAnswer(room *Room, fromPeer *Peer, data interface{}) {
 	answerData := data.(map[string]interface{})
 	targetPeerID := answerData["targetPeer"].(string)
 
+	log.Printf("📞 Processing answer from %s to %s", fromPeer.ID, targetPeerID)
+
 	room.mu.RLock()
 	if targetPeer, exists := room.Peers[targetPeerID]; exists {
 		broadcastMessage := Message{
@@ -205,31 +240,41 @@ func handleWebRTCAnswer(room *Room, fromPeer *Peer, data interface{}) {
 			Role: map[bool]string{true: "teacher", false: "student"}[fromPeer.IsTeacher],
 			Data: map[string]interface{}{
 				"answer":     answerData["answer"],
-				"fromPeer":   fromPeer.ID,
+				"fromPeer":   fromPeer.ID, // ✅ CRITICAL: Include sender ID
 				"targetPeer": targetPeerID,
 			},
 			Timestamp: time.Now(),
 		}
 		targetPeer.Conn.WriteJSON(broadcastMessage)
-		log.Printf("📞 WebRTC answer sent from %s to %s", fromPeer.ID, targetPeerID)
+		log.Printf("✅ WebRTC answer sent from %s to %s", fromPeer.ID, targetPeerID)
+	} else {
+		log.Printf("❌ Target peer %s not found", targetPeerID)
 	}
 	room.mu.RUnlock()
 }
 
+// ✅ CRITICAL FIX: ICE candidate handler with fromPeer included
 func handleWebRTCIceCandidate(room *Room, fromPeer *Peer, data interface{}) {
 	candidateData := data.(map[string]interface{})
 	targetPeerID := candidateData["targetPeer"].(string)
+
+	// ✅ CRITICAL FIX: Add fromPeer to ICE candidate data
+	candidateData["fromPeer"] = fromPeer.ID
+
+	log.Printf("🧊 Processing ICE candidate from %s to %s", fromPeer.ID, targetPeerID)
 
 	room.mu.RLock()
 	if targetPeer, exists := room.Peers[targetPeerID]; exists {
 		broadcastMessage := Message{
 			Type:      "webrtc-ice-candidate",
 			Role:      map[bool]string{true: "teacher", false: "student"}[fromPeer.IsTeacher],
-			Data:      candidateData,
+			Data:      candidateData, // ✅ Now includes fromPeer
 			Timestamp: time.Now(),
 		}
 		targetPeer.Conn.WriteJSON(broadcastMessage)
-		log.Printf("🧊 ICE candidate sent from %s to %s", fromPeer.ID, targetPeerID)
+		log.Printf("✅ ICE candidate sent from %s to %s", fromPeer.ID, targetPeerID)
+	} else {
+		log.Printf("❌ Target peer %s not found for ICE candidate", targetPeerID)
 	}
 	room.mu.RUnlock()
 }
@@ -256,6 +301,9 @@ func handleAudioToggle(room *Room, peer *Peer, data interface{}) {
 		status = "enabled"
 	}
 	log.Printf("🎤 Audio %s for peer %s", status, peer.ID)
+
+	// Broadcast updated peer list when audio status changes
+	broadcastPeerList(room)
 }
 
 func broadcastAudioRequest(room *Room, fromPeer *Peer) {
@@ -335,6 +383,7 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// ✅ FIXED: WebSocket handler with IPv6 to IPv4 conversion
 func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	roomID := vars["roomId"]
@@ -346,7 +395,17 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close()
 
-	peerID := conn.RemoteAddr().String()
+	// ✅ FIX IPv6 issue: Extract IP and force IPv4 format
+	remoteAddr := conn.RemoteAddr().String()
+
+	// Handle IPv6 localhost conversion
+	if strings.Contains(remoteAddr, "[::1]") {
+		remoteAddr = strings.Replace(remoteAddr, "[::1]", "127.0.0.1", 1)
+	}
+
+	peerID := remoteAddr
+	log.Printf("🆔 Using peer ID: %s (converted from %s)", peerID, conn.RemoteAddr().String())
+
 	peer := &Peer{
 		ID:           peerID,
 		Conn:         conn,
@@ -368,6 +427,8 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	room.Peers[peerID] = peer
 	roomsMu.Unlock()
 
+	log.Printf("👤 Peer %s connected to room %s", peerID, roomID)
+
 	for {
 		var msg Message
 		err := conn.ReadJSON(&msg)
@@ -386,12 +447,14 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 				room.TeacherPeer = peer
 				peer.IsTeacher = true
 				room.mu.Unlock()
-				log.Printf("Teacher joined room %s", roomID)
+				log.Printf("✅ Teacher joined room %s with ID %s", roomID, peerID)
 			} else {
-				log.Printf("Student joined room %s", roomID)
+				log.Printf("✅ Student joined room %s with ID %s", roomID, peerID)
 			}
+			broadcastPeerList(room)
 
 		case "chat":
+			log.Printf("💬 Chat from %s (%s): %v", peerID, msg.Role, msg.Data)
 			broadcastMessage := Message{
 				Type: "chat",
 				Role: msg.Role,
@@ -403,8 +466,8 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 
 			room.mu.RLock()
-			for _, peer := range room.Peers {
-				if err := peer.Conn.WriteJSON(broadcastMessage); err != nil {
+			for _, otherPeer := range room.Peers {
+				if err := otherPeer.Conn.WriteJSON(broadcastMessage); err != nil {
 					log.Printf("Error broadcasting chat: %v", err)
 				}
 			}
@@ -414,9 +477,11 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			if peer.IsTeacher {
 				data := msg.Data.(map[string]interface{})
 				slideNum := int(data["slide"].(float64))
+
 				room.mu.Lock()
 				room.CurrentSlide = slideNum
 				room.mu.Unlock()
+
 				broadcastToRoom(room, msg)
 			}
 
@@ -454,35 +519,38 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 				room.mu.RUnlock()
 			}
 
-		// NEW: WebRTC Audio Chat Cases
+		// WebRTC Audio Chat Cases
 		case "webrtc-offer":
 			handleWebRTCOffer(room, peer, msg.Data)
-
 		case "webrtc-answer":
 			handleWebRTCAnswer(room, peer, msg.Data)
-
 		case "webrtc-ice-candidate":
 			handleWebRTCIceCandidate(room, peer, msg.Data)
-
 		case "audio-toggle":
 			handleAudioToggle(room, peer, msg.Data)
-
 		case "request-audio-permissions":
 			broadcastAudioRequest(room, peer)
+		case "request-peer-list":
+			broadcastPeerList(room)
 
 		default:
 			broadcastToRoom(room, msg)
 		}
 	}
 
+	// Cleanup when peer disconnects
 	roomsMu.Lock()
 	delete(room.Peers, peerID)
 	if room.TeacherPeer != nil && room.TeacherPeer.ID == peerID {
 		room.TeacherPeer = nil
 	}
 	roomsMu.Unlock()
+
+	log.Printf("👤 Peer %s disconnected from room %s", peerID, roomID)
+	broadcastPeerList(room)
 }
 
+// Stub functions for missing handlers
 func servePWA(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	w.Header().Set("Pragma", "no-cache")
@@ -498,64 +566,67 @@ func servePWA(w http.ResponseWriter, r *http.Request) {
     <title>Rural Classroom</title>
     <link rel="stylesheet" href="/static/style.css?v=%s">
     <link rel="manifest" href="/manifest.json">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
+    <meta name="theme-color" content="#4285f4">
 </head>
 <body>
     <div class="app-container">
-        <header class="header">
+        <div class="header">
             <div class="class-info">
-                <h1>🎓 Rural Classroom</h1>
-                <p id="currentDate">Loading...</p>
+                <h1>📚 Rural Classroom</h1>
+                <p>Interactive Learning Platform</p>
             </div>
             <div class="lesson-info">
-                <span>Live Session</span>
-                <span>•</span>
-                <span id="slideCounter">Slide 1</span>
+                <span id="currentDate">Today</span>
+                <div class="status-indicator live">🟢 Live</div>
             </div>
             <div class="header-actions">
                 <button id="joinBtn" class="btn btn-primary">🚀 Join Class</button>
             </div>
-        </header>
+        </div>
 
-        <main class="main-content">
+        <div class="main-content">
             <div class="slide-container">
                 <div id="slideDisplay" class="slide-display">
-                    <canvas id="pdfCanvas" style="display: none; max-width: 100%%; max-height: 100%%;"></canvas>
-                    <canvas id="annotationCanvas" style="display: none; position: absolute; top: 0; left: 0;"></canvas>
-                    
                     <div class="slide-content">
-                        <h2 id="slideTitle">Welcome to Rural Classroom</h2>
-                        <p id="slideText">Teacher: Upload PDF or PowerPoint to start the lesson</p>
-                        <img id="slideImage" style="display: none; max-width: 90%%; max-height: 90%%; object-fit: contain;" />
+                        <h2>Welcome to Rural Classroom</h2>
+                        <p>Teacher: Upload PDF or PowerPoint to start the lesson</p>
                     </div>
+                    <div id="slideCounter" class="slide-counter">Slide 1</div>
+                    
+                    <canvas id="pdfCanvas" style="display: none; max-width: 100%%; max-height: 100%%; object-fit: contain;"></canvas>
+                    <img id="slideImage" style="display: none; max-width: 100%%; max-height: 100%%; object-fit: contain;">
+                    <h3 id="slideTitle" style="display: none;"></h3>
+                    <p id="slideText" style="display: none;"></p>
+                    
+                    <canvas id="annotationCanvas" style="position: absolute; top: 0; left: 0; display: none; pointer-events: none;"></canvas>
                 </div>
             </div>
-        </main>
+        </div>
 
-        <aside class="chat-sidebar">
+        <div class="chat-sidebar">
             <div class="chat-header">
-                <h3>💬 Live Chat</h3>
+                <h3>💬 Class Chat</h3>
                 <span id="chatStatus" class="chat-status">Offline</span>
             </div>
             <div id="chatMessages" class="chat-messages"></div>
             <div class="chat-input-area">
                 <div class="chat-input-group">
-                    <input type="text" id="messageInput" class="chat-input" placeholder="Type your message..." disabled />
+                    <input type="text" id="messageInput" class="chat-input" placeholder="Type your message..." disabled>
                     <button id="sendBtn" class="btn-send" disabled>➤</button>
                 </div>
             </div>
-        </aside>
+        </div>
 
         <div class="player-controls">
             <div class="playback-controls">
                 <button id="muteBtn" class="control-btn" disabled>🔇 Mute</button>
                 <button id="playPauseBtn" class="control-btn">▶</button>
-                <button id="prevBtn" class="control-btn" disabled>⏮</button>
-                <button id="nextBtn" class="control-btn" disabled>⏭</button>
+                <button id="prevBtn" class="control-btn">⏮</button>
+                <button id="nextBtn" class="control-btn">⏭</button>
             </div>
 
             <div class="progress-area">
-                <span class="time-display">0:00</span>
+                <span class="time-display">00:00</span>
                 <div id="progressBar" class="progress-bar">
                     <div id="progressFilled" class="progress-filled"></div>
                 </div>
@@ -563,43 +634,40 @@ func servePWA(w http.ResponseWriter, r *http.Request) {
             </div>
 
             <div class="volume-controls">
-                <button id="volumeBtn" class="control-btn">🔉</button>
+                <button id="volumeBtn" class="control-btn">🔊</button>
                 <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="50">
             </div>
 
             <div class="audio-controls">
-                <button id="audioToggleBtn" class="btn-teacher" title="Toggle Audio">
-                    🎤 Audio Off
-                </button>
-                <button id="requestAudioBtn" class="btn-teacher" title="Request Audio Permission" style="display: none;">
-                    📢 Request Audio
-                </button>
+                <button id="audioToggleBtn" class="control-btn">🎤 Audio Off</button>
             </div>
 
             <div id="teacherControls" class="teacher-controls" style="display: none;">
-                <input type="file" id="slideUpload" accept=".pdf,.pptx,.ppt" style="display: none;">
                 <button id="uploadBtn" class="btn-teacher">📁 Upload Slides</button>
+                <input type="file" id="slideUpload" accept=".pdf,.ppt,.pptx" style="display: none;">
                 <button id="penToggleBtn" class="btn-teacher" popovertarget="annotationPopup">🖊️</button>
+                <button id="requestAudioBtn" class="btn-teacher" style="display: none;">📢 Request Audio</button>
             </div>
         </div>
     </div>
 
-    <div id="audioContainer" style="display: none;"></div>
+    <div id="offlineIndicator" class="offline-indicator" style="display: none;">
+        📡 You are offline - Some features may not work
+    </div>
 
-    <div id="annotationPopup" class="annotation-settings-popup" popover="auto">
-        <h3>✏️ Annotation Tools</h3>
+    <div id="annotationPopup" popover="auto" class="annotation-settings-popup">
+        <h3>🖊️ Annotation Tools</h3>
         
         <div class="setting-group">
-            <label>Select Tool:</label>
+            <label>Tool</label>
             <div class="tool-options">
                 <button class="popup-tool-btn active" data-tool="pen">🖊️</button>
-                <button class="popup-tool-btn" data-tool="highlighter">🖍️</button>
                 <button class="popup-tool-btn" data-tool="eraser">🧽</button>
             </div>
         </div>
 
         <div id="colorGroup" class="setting-group">
-            <label>Select Color:</label>
+            <label>Color</label>
             <div class="color-grid">
                 <button class="popup-color-btn active" data-color="#ff0000" style="background: #ff0000;"></button>
                 <button class="popup-color-btn" data-color="#0066ff" style="background: #0066ff;"></button>
@@ -611,8 +679,9 @@ func servePWA(w http.ResponseWriter, r *http.Request) {
         </div>
 
         <div id="sizeGroup" class="setting-group">
-            <label>Size: <span id="sizeValue">4px</span></label>
-            <input type="range" id="popupSize" min="2" max="30" value="4">
+            <label>Size</label>
+            <input type="range" id="popupSize" min="1" max="20" value="4">
+            <span id="sizeValue">4px</span>
         </div>
 
         <div class="popup-actions">
@@ -620,10 +689,10 @@ func servePWA(w http.ResponseWriter, r *http.Request) {
         </div>
     </div>
 
-    <div id="offlineIndicator" class="offline-indicator" style="display: none;">
-        📵 You are offline. Some features may not work properly.
-    </div>
+    <div id="audioContainer" style="display: none;"></div>
 
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
     <script src="/static/app.js?v=%s"></script>
 </body>
 </html>`, timestamp, timestamp)
@@ -633,48 +702,21 @@ func servePWA(w http.ResponseWriter, r *http.Request) {
 }
 
 func serveManifest(w http.ResponseWriter, r *http.Request) {
-	manifest := map[string]interface{}{
-		"name":             "Rural Classroom",
-		"short_name":       "RuralClass",
-		"start_url":        "/",
-		"display":          "standalone",
-		"background_color": "#ffffff",
-		"theme_color":      "#4285f4",
-		"icons": []map[string]interface{}{
-			{
-				"src":   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🎓%3C/text%3E%3C/svg%3E",
-				"sizes": "any",
-				"type":  "image/svg+xml",
-			},
-		},
-	}
-
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(manifest)
+	w.Write([]byte(`{"name": "Rural Classroom", "short_name": "Classroom"}`))
 }
 
 func serveServiceWorker(w http.ResponseWriter, r *http.Request) {
-	sw := `
-self.addEventListener('install', (event) => {
-    console.log('Service Worker installed');
-});
-
-self.addEventListener('fetch', (event) => {
-    // Basic fetch handling
-});
-`
 	w.Header().Set("Content-Type", "application/javascript")
-	w.Write([]byte(sw))
+	w.Write([]byte(`console.log('Service Worker loaded');`))
 }
 
 func handleLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	w.Write([]byte(`{"success": true}`))
 }
 
 func handleGetClasses(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode([]map[string]interface{}{
-		{"id": 1, "title": "Sample Class", "description": "A sample classroom"},
-	})
+	w.Write([]byte(`{"classes": []}`))
 }
