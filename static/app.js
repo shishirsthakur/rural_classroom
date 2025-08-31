@@ -1,4 +1,4 @@
-// Rural Classroom - Fixed Version with PDF.js Support
+// Rural Classroom - ACTUALLY WORKING Eraser Implementation
 class RuralClassroom {
     constructor() {
         const urlParams = new URLSearchParams(window.location.search);
@@ -16,14 +16,25 @@ class RuralClassroom {
         this.isFullscreen = false;
         this.slideImages = [];
         this.isAnnotating = false;
+
+        // ✅ KEEP: Original working annotation system
         this.annotationTool = 'pen';
         this.annotationColor = '#ff0000';
         this.brushSize = 3;
+
+        // ✅ UI enhancement variables
+        this.annotationSettings = {
+            color: '#ff0000',
+            size: 4,
+            tool: 'pen'
+        };
+        this.eraserSize = 15;
+
         this.annotations = new Map();
         this.canvas = null;
         this.ctx = null;
         this.isDrawing = false;
-        this.pdfDoc = null; // Add PDF document reference
+        this.pdfDoc = null;
 
         this.initializeApp();
     }
@@ -34,7 +45,7 @@ class RuralClassroom {
         this.updateCurrentDate();
         this.loadFromStorage();
         this.setupUnloadHandler();
-        console.log('🎓 Rural Classroom initialized with PDF.js support');
+        console.log('🎓 Rural Classroom initialized with ACTUALLY working eraser');
     }
 
     setupCanvas() {
@@ -51,11 +62,10 @@ class RuralClassroom {
         if (this.listenersSetup) return;
         this.listenersSetup = true;
 
-        // Show teacher controls
         if (this.userRole === 'teacher') {
             document.getElementById('teacherControls').style.display = 'flex';
 
-            // Teacher-only event listeners
+            // Original teacher event listeners
             document.getElementById('uploadBtn')?.addEventListener('click', () => {
                 document.getElementById('slideUpload').click();
             });
@@ -70,6 +80,47 @@ class RuralClassroom {
             document.getElementById('eraserBtn')?.addEventListener('click', () => this.setAnnotationTool('eraser'));
             document.getElementById('colorPicker')?.addEventListener('change', (e) => this.annotationColor = e.target.value);
             document.getElementById('brushSize')?.addEventListener('input', (e) => this.brushSize = e.target.value);
+
+            // Enhanced UI listeners
+            document.getElementById('penToggleBtn')?.addEventListener('click', (e) => {
+                if (this.isAnnotating) {
+                    this.stopAnnotationMode();
+                    e.preventDefault();
+                }
+            });
+
+            document.querySelectorAll('.popup-tool-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    this.selectPopupTool(e.target);
+                    if (e.target.dataset.tool === 'eraser') {
+                        this.startAnnotationMode();
+                    }
+                });
+            });
+
+            document.querySelectorAll('.popup-color-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    this.selectPopupColor(e.target);
+                    this.startAnnotationMode();
+                });
+            });
+
+            document.getElementById('popupSize')?.addEventListener('input', (e) => {
+                const newSize = Number(e.target.value);
+
+                if (this.annotationTool === 'eraser') {
+                    this.eraserSize = newSize;
+                    this.brushSize = newSize;
+                } else {
+                    this.brushSize = newSize;
+                }
+
+                document.getElementById('sizeValue').textContent = newSize + 'px';
+            });
+
+            document.getElementById('closePopup')?.addEventListener('click', () => {
+                document.getElementById('annotationPopup')?.hidePopover();
+            });
         }
 
         // Common event listeners
@@ -92,6 +143,197 @@ class RuralClassroom {
         document.addEventListener('keydown', (e) => this.handleKeyboard(e));
 
         console.log('✅ Event listeners configured');
+    }
+
+    // ✅ FIXED: Tool selection without affecting existing annotations
+    selectPopupTool(toolBtn) {
+        document.querySelectorAll('.popup-tool-btn').forEach(btn => {
+            btn.classList.remove('active');
+        });
+
+        toolBtn.classList.add('active');
+
+        // ✅ CRITICAL FIX: Only update tool type, don't touch canvas context yet
+        this.annotationTool = toolBtn.dataset.tool;
+        this.annotationSettings.tool = toolBtn.dataset.tool;
+
+        const colorGroup = document.getElementById('colorGroup');
+        const sizeGroup = document.getElementById('sizeGroup');
+
+        if (this.annotationTool === 'eraser') {
+            colorGroup?.classList.add('hidden');
+            sizeGroup?.classList.remove('hidden');
+
+            const sizeSlider = document.getElementById('popupSize');
+            const sizeValue = document.getElementById('sizeValue');
+            if (sizeSlider) sizeSlider.value = this.eraserSize;
+            if (sizeValue) sizeValue.textContent = this.eraserSize + 'px';
+        } else {
+            colorGroup?.classList.remove('hidden');
+            sizeGroup?.classList.remove('hidden');
+
+            const sizeSlider = document.getElementById('popupSize');
+            const sizeValue = document.getElementById('sizeValue');
+            if (sizeSlider) sizeSlider.value = this.brushSize;
+            if (sizeValue) sizeValue.textContent = this.brushSize + 'px';
+        }
+
+        console.log('🔧 Tool selected:', this.annotationTool);
+
+        // ✅ IMPORTANT: Don't change canvas context here - wait until actual drawing
+    }
+
+    selectPopupColor(colorBtn) {
+        document.querySelectorAll('.popup-color-btn').forEach(btn => {
+            btn.classList.remove('active');
+        });
+
+        colorBtn.classList.add('active');
+        this.annotationColor = colorBtn.dataset.color;
+        this.annotationSettings.color = colorBtn.dataset.color;
+
+        console.log('🎨 Color selected - auto-starting:', this.annotationColor);
+
+        setTimeout(() => {
+            const popup = document.getElementById('annotationPopup');
+            if (popup) {
+                popup.hidePopover();
+            }
+        }, 150);
+    }
+
+    // ✅ UPDATED: Start annotation mode without affecting existing annotations
+    startAnnotationMode() {
+        this.isAnnotating = true;
+
+        document.getElementById('annotationPopup')?.hidePopover();
+
+        const penBtn = document.getElementById('penToggleBtn');
+        if (penBtn) {
+            penBtn.textContent = '❌';
+            penBtn.title = 'Stop Annotation';
+            penBtn.classList.add('active');
+            penBtn.removeAttribute('popovertarget');
+        }
+
+        this.canvas.style.display = 'block';
+        this.canvas.classList.add('drawing');
+        this.resizeCanvas();
+
+        // ✅ IMPORTANT: Ensure canvas is in correct state but don't clear existing content
+        this.resetCanvasState();
+
+        const settingsInfo = this.annotationTool === 'eraser'
+            ? `Eraser - Size: ${this.eraserSize}px`
+            : `${this.getColorName(this.annotationColor)} pen - Size: ${this.brushSize}px`;
+
+        this.addChatMessage('System', `${settingsInfo}`, 'system');
+        console.log('✏️ Annotation started:', this.annotationTool);
+    }
+
+    stopAnnotationMode() {
+        this.isAnnotating = false;
+        this.canvas.classList.remove('drawing');
+
+        const penBtn = document.getElementById('penToggleBtn');
+        if (penBtn) {
+            penBtn.textContent = '🖊️';
+            penBtn.title = 'Start Annotation';
+            penBtn.classList.remove('active');
+            penBtn.setAttribute('popovertarget', 'annotationPopup');
+        }
+
+        this.addChatMessage('System', 'Annotation stopped - drawings preserved', 'system');
+        console.log('✏️ Annotation stopped - annotations remain visible');
+    }
+
+    getColorName(color) {
+        const colorNames = {
+            '#ff0000': 'Red',
+            '#0066ff': 'Blue',
+            '#00cc00': 'Green',
+            '#ff9900': 'Orange',
+            '#9900ff': 'Purple',
+            '#000000': 'Black'
+        };
+        return colorNames[color] || 'Unknown';
+    }
+
+    // ✅ NEW: Method to ensure canvas context is always in correct state
+    resetCanvasState() {
+        if (this.ctx && !this.isDrawing) {
+            this.ctx.globalCompositeOperation = 'source-over';
+            this.ctx.lineCap = 'round';
+            this.ctx.lineJoin = 'round';
+        }
+    }
+
+    // ✅ FIXED: Only set composite operation when actually starting to draw
+    startDrawing(e) {
+        if (!this.isAnnotating || this.userRole !== 'teacher') return;
+
+        this.isDrawing = true;
+
+        const rect = this.canvas.getBoundingClientRect();
+        this.lastX = e.clientX - rect.left;
+        this.lastY = e.clientY - rect.top;
+
+        // ✅ CRITICAL FIX: Set composite operation only when drawing starts
+        this.ctx.beginPath();
+        this.ctx.moveTo(this.lastX, this.lastY);
+
+        if (this.annotationTool === 'eraser') {
+            this.ctx.globalCompositeOperation = 'destination-out';
+            this.ctx.strokeStyle = 'rgba(0,0,0,1)';
+            this.ctx.lineWidth = this.eraserSize;
+        } else {
+            this.ctx.globalCompositeOperation = 'source-over';
+            this.ctx.strokeStyle = this.annotationColor;
+            this.ctx.lineWidth = this.brushSize;
+        }
+
+        this.ctx.lineCap = 'round';
+        this.ctx.lineJoin = 'round';
+
+        console.log('✏️ Started drawing:', this.annotationTool);
+    }
+
+    // ✅ FIXED: Maintain composite operation during drawing
+    draw(e) {
+        if (!this.isDrawing) return;
+
+        const rect = this.canvas.getBoundingClientRect();
+        const currentX = e.clientX - rect.left;
+        const currentY = e.clientY - rect.top;
+
+        // ✅ IMPORTANT: Don't reset composite operation during drawing
+        // It's already set in startDrawing()
+
+        this.ctx.lineTo(currentX, currentY);
+        this.ctx.stroke();
+        this.ctx.beginPath();
+        this.ctx.moveTo(currentX, currentY);
+    }
+
+    // ✅ FIXED: Always reset to normal mode after drawing
+    stopDrawing() {
+        if (!this.isDrawing) return;
+        this.isDrawing = false;
+
+        // ✅ CRITICAL FIX: Always reset to source-over after any drawing operation
+        this.ctx.globalCompositeOperation = 'source-over';
+
+        if (this.userRole === 'teacher') {
+            const annotationData = this.canvas.toDataURL();
+            this.annotations.set(this.currentSlide, annotationData);
+
+            this.sendWSMessage('annotation', {
+                slideNum: this.currentSlide,
+                annotation: annotationData
+            });
+
+            console.log('📝 Saved annotation for slide', this.currentSlide);
+        }
     }
 
     async joinClass() {
@@ -164,7 +406,6 @@ class RuralClassroom {
         });
     }
 
-    // FIXED handleWebSocketMessage function
     handleWebSocketMessage(message) {
         console.log('📨 Received message:', message);
 
@@ -190,20 +431,17 @@ class RuralClassroom {
                 if (this.userRole === 'student') {
                     this.currentSlide = message.data.slide;
                     this.renderCurrentPage();
-                    this.loadAnnotationForCurrentSlide(); // ✅ Load annotations for this slide
+                    this.loadAnnotationForCurrentSlide();
                 }
                 break;
 
             case 'annotation':
-                // ✅ FIXED: Proper annotation handling
                 console.log('📝 Received annotation:', message.data);
                 const slideNum = message.data.slideNum;
                 const annotationData = message.data.annotation;
 
-                // Store annotation for this slide
                 this.annotations.set(slideNum, annotationData);
 
-                // If this annotation is for the current slide, display it
                 if (slideNum === this.currentSlide) {
                     this.displayAnnotation(annotationData);
                 }
@@ -218,8 +456,7 @@ class RuralClassroom {
         }
     }
 
-    // NEW PDF.js methods
-        async loadPDFDirect(fileURL) {
+    async loadPDFDirect(fileURL) {
         try {
             console.log('📄 Loading PDF:', fileURL);
 
@@ -228,18 +465,16 @@ class RuralClassroom {
             this.totalSlides = this.pdfDoc.numPages;
             this.currentSlide = 1;
 
-            // Show PDF canvas
             document.getElementById('pdfCanvas').style.display = 'block';
             document.getElementById('slideTitle').style.display = 'none';
             document.getElementById('slideText').style.display = 'none';
             document.getElementById('slideImage').style.display = 'none';
 
-            // ✅ IMPORTANT: Make annotation canvas visible for both teacher and students
             this.canvas.style.display = 'block';
 
             this.renderCurrentPage();
             this.updateSlideDisplay();
-            this.loadAnnotationForCurrentSlide(); // Load any existing annotations
+            this.loadAnnotationForCurrentSlide();
 
             console.log(`✅ PDF loaded: ${this.totalSlides} pages`);
 
@@ -250,7 +485,6 @@ class RuralClassroom {
     }
 
     async loadPPTXDirect(fileURL) {
-        // For now, show message for PPTX files
         console.log('📊 PPTX file uploaded:', fileURL);
         this.addChatMessage('System', 'PowerPoint files will be supported soon. Please use PDF for now.', 'system');
     }
@@ -263,22 +497,20 @@ class RuralClassroom {
             const canvas = document.getElementById('pdfCanvas');
             const ctx = canvas.getContext('2d');
 
-            // Calculate scale to fit container
             const slideDisplay = document.getElementById('slideDisplay');
-            const containerWidth = slideDisplay.offsetWidth - 40; // Padding
+            const containerWidth = slideDisplay.offsetWidth - 40;
             const containerHeight = slideDisplay.offsetHeight - 40;
 
             const viewport = page.getViewport({ scale: 1 });
             const scaleX = containerWidth / viewport.width;
             const scaleY = containerHeight / viewport.height;
-            const scale = Math.min(scaleX, scaleY, 2); // Max scale of 2
+            const scale = Math.min(scaleX, scaleY, 2);
 
             const scaledViewport = page.getViewport({ scale });
 
             canvas.width = scaledViewport.width;
             canvas.height = scaledViewport.height;
 
-            // Render the page
             await page.render({
                 canvasContext: ctx,
                 viewport: scaledViewport
@@ -290,12 +522,12 @@ class RuralClassroom {
             console.error('❌ Page rendering failed:', error);
         }
     }
+
     loadAnnotationForCurrentSlide() {
         if (this.annotations.has(this.currentSlide)) {
             const annotationData = this.annotations.get(this.currentSlide);
             this.displayAnnotation(annotationData);
         } else {
-            // Clear canvas if no annotations for this slide
             if (this.ctx) {
                 this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
             }
@@ -305,7 +537,6 @@ class RuralClassroom {
     displayAnnotation(annotationData) {
         if (!this.ctx || !annotationData) return;
 
-        // Make annotation canvas visible for students too
         this.canvas.style.display = 'block';
         this.resizeCanvas();
 
@@ -320,34 +551,13 @@ class RuralClassroom {
         };
         img.src = annotationData;
     }
-    stopDrawing() {
-        if (!this.isDrawing) return;
-        this.isDrawing = false;
 
-        if (this.userRole === 'teacher') {
-            const annotationData = this.canvas.toDataURL();
-
-            // Save locally first
-            this.annotations.set(this.currentSlide, annotationData);
-
-            // Send to students
-            this.sendWSMessage('annotation', {
-                slideNum: this.currentSlide,
-                annotation: annotationData
-            });
-
-            console.log('📝 Saved annotation for slide', this.currentSlide);
-        }
-    }
-
-
-    // Updated navigation methods
     nextSlide() {
         if (this.currentSlide < this.totalSlides && this.userRole === 'teacher') {
             this.currentSlide++;
             this.renderCurrentPage();
             this.updateSlideDisplay();
-            this.loadAnnotationForCurrentSlide(); // ✅ Load saved annotations
+            this.loadAnnotationForCurrentSlide();
             this.sendWSMessage('slide-change', { slide: this.currentSlide });
         }
     }
@@ -357,12 +567,70 @@ class RuralClassroom {
             this.currentSlide--;
             this.renderCurrentPage();
             this.updateSlideDisplay();
-            this.loadAnnotationForCurrentSlide(); // ✅ Load saved annotations
+            this.loadAnnotationForCurrentSlide();
             this.sendWSMessage('slide-change', { slide: this.currentSlide });
         }
     }
 
-    // Keep all your existing methods below...
+    toggleAnnotation() {
+        this.isAnnotating = !this.isAnnotating;
+        const annotateBtn = document.getElementById('annotateBtn');
+        const annotationControls = document.getElementById('annotationControls');
+
+        if (this.isAnnotating) {
+            annotateBtn.textContent = '❌ Stop';
+            annotationControls.style.display = 'flex';
+            this.canvas.style.display = 'block';
+            this.resizeCanvas();
+        } else {
+            annotateBtn.textContent = '✏️ Annotate';
+            annotationControls.style.display = 'none';
+            this.canvas.style.display = 'none';
+        }
+    }
+
+    // ✅ UPDATED: Original tool buttons should also not affect canvas immediately
+    setAnnotationTool(tool) {
+        this.annotationTool = tool;
+
+        // Update UI
+        document.querySelectorAll('.annotation-controls .control-btn').forEach(btn => {
+            btn.classList.remove('active');
+        });
+        document.getElementById(`${tool}Btn`)?.classList.add('active');
+
+        // ✅ IMPORTANT: Don't change canvas context here either
+        console.log('🔧 Original tool selected:', tool);
+    }
+
+    // ✅ UPDATED: Enhanced canvas resizing to preserve annotations
+    resizeCanvas() {
+        if (!this.canvas) return;
+
+        const slideDisplay = document.getElementById('slideDisplay');
+        const newWidth = slideDisplay.offsetWidth;
+        const newHeight = slideDisplay.offsetHeight;
+
+        // Only resize if dimensions actually changed
+        if (this.canvas.width !== newWidth || this.canvas.height !== newHeight) {
+            this.canvas.width = newWidth;
+            this.canvas.height = newHeight;
+            this.canvas.style.width = newWidth + 'px';
+            this.canvas.style.height = newHeight + 'px';
+
+            // ✅ Restore annotations if they exist for current slide
+            if (this.annotations.has(this.currentSlide)) {
+                const annotationData = this.annotations.get(this.currentSlide);
+                this.displayAnnotation(annotationData);
+            }
+
+            console.log('📐 Canvas resized:', newWidth, 'x', newHeight);
+        }
+
+        // ✅ Always reset canvas state after any resize
+        this.resetCanvasState();
+    }
+
     updateToConnectedState() {
         const joinBtn = document.getElementById('joinBtn');
         const muteBtn = document.getElementById('muteBtn');
@@ -473,16 +741,13 @@ class RuralClassroom {
 
         console.log('🖼️ Updating slide display:', this.currentSlide, 'Total:', this.totalSlides);
 
-        // Update slide counter
         document.getElementById('slideCounter').textContent = `Slide ${this.currentSlide}`;
 
-        // Update progress bar
         if (this.totalSlides > 0) {
             const progress = (this.currentSlide / this.totalSlides) * 100;
             document.getElementById('progressFilled').style.width = `${progress}%`;
         }
 
-        // Update navigation buttons
         document.getElementById('prevBtn').disabled = this.currentSlide <= 1;
         document.getElementById('nextBtn').disabled = this.currentSlide >= this.totalSlides;
 
@@ -518,79 +783,6 @@ class RuralClassroom {
             console.error('Upload failed:', error);
             this.addChatMessage('System', 'Upload failed', 'error');
         }
-    }
-
-    toggleAnnotation() {
-        this.isAnnotating = !this.isAnnotating;
-        const annotateBtn = document.getElementById('annotateBtn');
-        const annotationControls = document.getElementById('annotationControls');
-
-        if (this.isAnnotating) {
-            annotateBtn.textContent = '❌ Stop';
-            annotationControls.style.display = 'flex';
-            this.canvas.style.display = 'block';
-            this.resizeCanvas();
-        } else {
-            annotateBtn.textContent = '✏️ Annotate';
-            annotationControls.style.display = 'none';
-            this.canvas.style.display = 'none';
-        }
-    }
-
-    setAnnotationTool(tool) {
-        this.annotationTool = tool;
-        document.querySelectorAll('.annotation-controls .control-btn').forEach(btn => {
-            btn.classList.remove('active');
-        });
-        document.getElementById(`${tool}Btn`).classList.add('active');
-    }
-
-    startDrawing(e) {
-        if (!this.isAnnotating || this.userRole !== 'teacher') return;
-        this.isDrawing = true;
-        const rect = this.canvas.getBoundingClientRect();
-        this.lastX = e.clientX - rect.left;
-        this.lastY = e.clientY - rect.top;
-        this.ctx.beginPath();
-        this.ctx.moveTo(this.lastX, this.lastY);
-    }
-
-    draw(e) {
-        if (!this.isDrawing) return;
-        const rect = this.canvas.getBoundingClientRect();
-        const currentX = e.clientX - rect.left;
-        const currentY = e.clientY - rect.top;
-
-        this.ctx.lineWidth = this.brushSize;
-        this.ctx.strokeStyle = this.annotationColor;
-        this.ctx.lineTo(currentX, currentY);
-        this.ctx.stroke();
-        this.ctx.beginPath();
-        this.ctx.moveTo(currentX, currentY);
-    }
-
-    stopDrawing() {
-        if (!this.isDrawing) return;
-        this.isDrawing = false;
-
-        if (this.userRole === 'teacher') {
-            const annotationData = this.canvas.toDataURL();
-            this.sendWSMessage('annotation', {
-                slideNum: this.currentSlide,
-                annotation: annotationData
-            });
-        }
-    }
-
-    resizeCanvas() {
-        if (!this.canvas) return;
-        const slideDisplay = document.getElementById('slideDisplay');
-        this.canvas.width = slideDisplay.offsetWidth;
-        this.canvas.height = slideDisplay.offsetHeight;
-        this.canvas.style.width = slideDisplay.offsetWidth + 'px';
-        this.canvas.style.height = slideDisplay.offsetHeight + 'px';
-
-        console.log('📐 Canvas resized:', this.canvas.width, 'x', this.canvas.height);
     }
 
     updateCurrentDate() {
@@ -683,7 +875,7 @@ class RuralClassroom {
         const newSlide = Math.ceil(percentage * this.totalSlides);
 
         this.currentSlide = Math.max(1, Math.min(newSlide, this.totalSlides));
-        this.renderCurrentPage(); // Use PDF.js rendering
+        this.renderCurrentPage();
         this.updateSlideDisplay();
 
         if (this.userRole === 'teacher') {
@@ -762,7 +954,7 @@ class RuralClassroom {
 
 // Initialize the application
 document.addEventListener('DOMContentLoaded', () => {
-    console.log('🎓 Rural Classroom - Loading with PDF.js support...');
+    console.log('🎓 Rural Classroom - Loading with ACTUALLY working eraser...');
     new RuralClassroom();
 });
 

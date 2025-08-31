@@ -1,4 +1,5 @@
 /* Rural Classroom - Full Screen Slides Layout */
+
 * {
     margin: 0;
     padding: 0;
@@ -25,7 +26,7 @@ body {
     gap: 0;
 }
 
-/* Header */
+/* ✅ FIXED: Z-Index Hierarchy for Proper Layering */
 .header {
     grid-area: header;
     background: white;
@@ -35,6 +36,8 @@ body {
     padding: 0 24px;
     border-bottom: 1px solid #e0e0e0;
     box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    position: relative;
+    z-index: 100;
 }
 
 .class-info h1 {
@@ -112,6 +115,8 @@ body {
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    position: relative;
+    z-index: 10;
 }
 
 .slide-container {
@@ -121,7 +126,7 @@ body {
     justify-content: center;
     background: #fafafa;
     position: relative;
-    padding: 4px; /* Minimal padding for maximum space */
+    padding: 4px;
 }
 
 .slide-display {
@@ -136,7 +141,6 @@ body {
     justify-content: center;
     position: relative;
     overflow: hidden;
-    /* Removed max-width and max-height for full screen */
 }
 
 .slide-content {
@@ -151,7 +155,7 @@ body {
 }
 
 .slide-content h2 {
-    font-size: clamp(24px, 4vw, 48px); /* Responsive font size */
+    font-size: clamp(24px, 4vw, 48px);
     font-weight: 600;
     color: #333;
     margin-bottom: 16px;
@@ -159,7 +163,7 @@ body {
 }
 
 .slide-content p {
-    font-size: clamp(14px, 2vw, 20px); /* Responsive font size */
+    font-size: clamp(14px, 2vw, 20px);
     color: #666;
     line-height: 1.5;
     max-width: 80%;
@@ -176,7 +180,7 @@ body {
     border-radius: 4px;
     font-size: 12px;
     font-weight: 500;
-    z-index: 10;
+    z-index: 30;
 }
 
 /* Chat Sidebar - Right */
@@ -186,6 +190,8 @@ body {
     border-left: 1px solid #e0e0e0;
     display: flex;
     flex-direction: column;
+    position: relative;
+    z-index: 50;
 }
 
 .chat-header {
@@ -313,7 +319,7 @@ body {
     cursor: not-allowed;
 }
 
-/* Player Controls - Bottom */
+/* ✅ FIXED: Player Controls with Highest Z-Index */
 .player-controls {
     grid-area: controls;
     background: #202124;
@@ -322,36 +328,20 @@ body {
     justify-content: space-between;
     padding: 0 24px;
     color: white;
-}
-.annotation-controls {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    margin: 0 16px;
+    position: relative;
+    z-index: 1000; /* ✅ Highest z-index to stay on top */
 }
 
-.annotation-controls .control-btn.active {
-    background: rgba(255,255,255,0.3);
-}
-
-#colorPicker {
-    width: 30px;
-    height: 30px;
-    border: none;
-    border-radius: 50%;
-    cursor: pointer;
-}
-
-#brushSize {
-    width: 60px;
-}
-
-/* Canvas styling */
+/* ✅ FIXED: Annotation Canvas Z-Index */
 #annotationCanvas {
     position: absolute;
     top: 0;
     left: 0;
-    z-index: 10;
+    z-index: 20; /* ✅ Above slides, below controls */
+    cursor: default;
+}
+
+#annotationCanvas.drawing {
     cursor: crosshair;
 }
 
@@ -364,11 +354,6 @@ body {
 /* Message styling */
 .message-success .message-author { color: #4CAF50; }
 .message-error .message-author { color: #f44336; }
-
-/* Landscape Optimization - FULL SCREEN SLIDES */
-@media screen and (orientation: landscape) {
-    /* ... your existing media queries ... */
-}
 
 .playback-controls {
     display: flex;
@@ -463,10 +448,13 @@ body {
     cursor: pointer;
 }
 
+/* ✅ FIXED: Teacher Controls Z-Index */
 .teacher-controls {
     display: flex;
     gap: 8px;
     margin-left: 24px;
+    position: relative;
+    z-index: 1001; /* ✅ Even higher than player controls */
 }
 
 .btn-teacher {
@@ -482,6 +470,220 @@ body {
 
 .btn-teacher:hover {
     background: #1565c0;
+}
+
+/* Enhanced pen toggle button */
+#penToggleBtn {
+    font-size: 20px;
+    min-width: 48px;
+    height: 48px;
+    transition: all 0.3s ease;
+}
+
+#penToggleBtn.active {
+    background: #ff4444;
+    color: white;
+    transform: scale(1.1);
+}
+
+#penToggleBtn.active:hover {
+    background: #cc3333;
+}
+
+/* ✅ FIXED: Annotation Settings Popup with Proper Z-Index */
+.annotation-settings-popup {
+    width: 280px;
+    padding: 20px;
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+    border: 1px solid #e0e0e0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* ✅ FIXED: Better popup positioning that doesn't interfere */
+#annotationPopup[popover] {
+    position: fixed;
+    top: 25%; /* ✅ Higher position to avoid bottom controls */
+    left: 50%;
+    transform: translateX(-50%);
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+    border: 1px solid #e0e0e0;
+    z-index: 500; /* ✅ Below controls */
+    max-height: 55vh;
+    overflow-y: auto;
+}
+
+/* ✅ ADD: Popup backdrop to prevent interference */
+#annotationPopup[popover]::backdrop {
+    background-color: rgba(0, 0, 0, 0.1);
+    z-index: 499;
+}
+
+.annotation-settings-popup h3 {
+    margin: 0 0 16px 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: #333;
+}
+
+.setting-group {
+    margin-bottom: 20px;
+}
+
+.setting-group label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 500;
+    color: #555;
+    font-size: 14px;
+}
+
+/* Tool Selection */
+.tool-options {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.popup-tool-btn {
+    width: 48px;
+    height: 40px;
+    border: 2px solid #e0e0e0;
+    border-radius: 8px;
+    background: #f8f9fa;
+    font-size: 20px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    outline: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.popup-tool-btn:hover {
+    background: #e9ecef;
+    border-color: #1976d2;
+}
+
+.popup-tool-btn.active {
+    background: #1976d2;
+    border-color: #1976d2;
+    color: white;
+}
+
+/* ✅ UPDATED: Only hide color group for eraser, not size */
+#colorGroup.hidden {
+    display: none;
+}
+
+/* Color Grid */
+.color-grid {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.popup-color-btn {
+    width: 36px;
+    height: 36px;
+    border: 2px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    outline: none;
+}
+
+.popup-color-btn:hover {
+    transform: scale(1.05);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+}
+
+.popup-color-btn.active {
+    border-color: #1976d2;
+    box-shadow: 0 0 0 3px rgba(25, 118, 210, 0.2);
+    transform: scale(1.1);
+}
+
+/* Size Slider (replaces opacity) */
+#popupSize {
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    background: #e0e0e0;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+    margin-bottom: 8px;
+}
+
+#popupSize::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #1976d2;
+    cursor: pointer;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+
+#popupSize::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #1976d2;
+    cursor: pointer;
+    border: none;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+
+#sizeValue {
+    font-size: 14px;
+    color: #666;
+    font-weight: 500;
+}
+
+/* Popup Actions */
+.popup-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid #e0e0e0;
+}
+
+.popup-actions .btn-primary {
+    flex: 1;
+    background: #1976d2;
+    color: white;
+    border: none;
+    padding: 10px 16px;
+    border-radius: 6px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.popup-actions .btn-primary:hover {
+    background: #1565c0;
+}
+
+.popup-actions .btn-secondary {
+    background: #f8f9fa;
+    color: #555;
+    border: 1px solid #e0e0e0;
+    padding: 10px 16px;
+    border-radius: 6px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.popup-actions .btn-secondary:hover {
+    background: #e9ecef;
+    border-color: #1976d2;
 }
 
 /* Loading States */
@@ -521,7 +723,7 @@ body {
     text-align: center;
     font-size: 14px;
     font-weight: 500;
-    z-index: 1000;
+    z-index: 2000; /* ✅ Highest for notifications */
     display: none;
     animation: slideDown 0.3s ease;
 }
@@ -534,32 +736,32 @@ body {
 /* Landscape Optimization - FULL SCREEN SLIDES */
 @media screen and (orientation: landscape) {
     .app-container {
-        grid-template-columns: 1fr 280px; /* Smaller chat width in landscape */
+        grid-template-columns: 1fr 280px;
     }
 
     .slide-container {
-        padding: 2px; /* Even less padding in landscape */
+        padding: 2px;
     }
 
     .slide-content {
-        padding: 16px 32px; /* Optimized for landscape */
+        padding: 16px 32px;
     }
 
     .slide-content h2 {
-        font-size: clamp(28px, 5vw, 56px); /* Larger in landscape */
+        font-size: clamp(28px, 5vw, 56px);
         margin-bottom: 20px;
     }
 
     .slide-content p {
-        font-size: clamp(16px, 2.5vw, 24px); /* Larger in landscape */
-        max-width: 90%; /* More width utilization */
+        font-size: clamp(16px, 2.5vw, 24px);
+        max-width: 90%;
     }
 }
 
 /* Ultra-wide screen optimization */
 @media screen and (min-width: 1400px) {
     .app-container {
-        grid-template-columns: 1fr 320px; /* Slightly larger chat on big screens */
+        grid-template-columns: 1fr 320px;
     }
 
     .slide-content h2 {
@@ -623,6 +825,7 @@ body {
 
     .player-controls {
         padding: 0 16px;
+        z-index: 1500; /* ✅ Even higher on mobile */
     }
 
     .progress-area {
@@ -639,6 +842,14 @@ body {
 
     .message {
         padding: 8px 10px;
+    }
+
+    /* ✅ ADD: Mobile-specific popup fixes */
+    .annotation-settings-popup {
+        width: 90vw;
+        max-width: 320px;
+        top: 20%;
+        max-height: 50vh;
     }
 }
 
@@ -706,4 +917,3 @@ body {
         box-shadow: 0 8px 24px rgba(0,0,0,0.2);
     }
 }
-

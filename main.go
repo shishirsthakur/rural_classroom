@@ -18,7 +18,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// Database Models (keep your existing ones)
+// Database Models
 type User struct {
 	ID       uint   `json:"id" gorm:"primarykey"`
 	Username string `json:"username" gorm:"unique"`
@@ -66,10 +66,9 @@ type Room struct {
 	mu             sync.RWMutex
 }
 
-// Updated Message struct with Role field
 type Message struct {
 	Type      string      `json:"type"`
-	Role      string      `json:"role"` // Added Role field
+	Role      string      `json:"role"`
 	Data      interface{} `json:"data"`
 	Timestamp time.Time   `json:"timestamp"`
 }
@@ -86,14 +85,15 @@ var (
 	rooms    = make(map[string]*Room)
 	roomsMu  sync.RWMutex
 	upgrader = websocket.Upgrader{
-		CheckOrigin: func(r *http.Request) bool { return true },
+		CheckOrigin: func(r *http.Request) bool {
+			return true
+		},
 	}
 )
 
 func broadcastToRoom(room *Room, msg Message) {
 	room.mu.RLock()
 	defer room.mu.RUnlock()
-
 	for _, peer := range room.Peers {
 		if err := peer.Conn.WriteJSON(msg); err != nil {
 			log.Printf("Broadcast error: %v", err)
@@ -114,7 +114,7 @@ func main() {
 
 	// Create directories
 	os.MkdirAll("recordings", 0755)
-	os.MkdirAll("static/uploads", 0755) // Create uploads directory
+	os.MkdirAll("static/uploads", 0755)
 	os.MkdirAll("static", 0755)
 
 	r := mux.NewRouter()
@@ -143,7 +143,6 @@ func main() {
 	log.Fatal(http.ListenAndServe(":8080", r))
 }
 
-// Updated slide upload handler - NO IMAGE CONVERSION
 func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 	err := r.ParseMultipartForm(50 << 20) // 50 MB max
 	if err != nil {
@@ -161,7 +160,6 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 	classID := r.FormValue("classId")
 	fileExt := strings.ToLower(filepath.Ext(handler.Filename))
 
-	// Save original file for direct viewing (NO CONVERSION)
 	uploadDir := filepath.Join("static", "uploads", classID)
 	os.MkdirAll(uploadDir, 0755)
 
@@ -174,12 +172,11 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer dst.Close()
+
 	io.Copy(dst, file)
 
-	// Send file URL instead of converted images
 	fileURL := fmt.Sprintf("/static/uploads/%s/%s", classID, filename)
 
-	// Broadcast to room
 	roomID := "main-classroom"
 	roomsMu.RLock()
 	if room, exists := rooms[roomID]; exists {
@@ -209,7 +206,6 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// Updated WebSocket handler
 func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	roomID := vars["roomId"]
@@ -227,7 +223,6 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		Conn: conn,
 	}
 
-	// Get or create room
 	roomsMu.Lock()
 	room, exists := rooms[roomID]
 	if !exists {
@@ -243,7 +238,6 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	room.Peers[peerID] = peer
 	roomsMu.Unlock()
 
-	// Handle messages
 	for {
 		var msg Message
 		err := conn.ReadJSON(&msg)
@@ -251,9 +245,9 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			log.Printf("Read error: %v", err)
 			break
 		}
+
 		msg.Timestamp = time.Now()
 
-		// Handle different message types
 		switch msg.Type {
 		case "join":
 			data := msg.Data.(map[string]interface{})
@@ -268,10 +262,9 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 
 		case "chat":
-			// Extract role and broadcast to all peers
 			broadcastMessage := Message{
 				Type: "chat",
-				Role: msg.Role, // Preserve sender's role
+				Role: msg.Role,
 				Data: map[string]interface{}{
 					"text": msg.Data.(map[string]interface{})["text"],
 					"role": msg.Role,
@@ -291,12 +284,9 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			if peer.IsTeacher {
 				data := msg.Data.(map[string]interface{})
 				slideNum := int(data["slide"].(float64))
-
 				room.mu.Lock()
 				room.CurrentSlide = slideNum
 				room.mu.Unlock()
-
-				// Broadcast slide change to all peers
 				broadcastToRoom(room, msg)
 			}
 
@@ -306,7 +296,6 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 				slideNum := int(data["slideNum"].(float64))
 				annotationData := data["annotation"].(string)
 
-				// Store annotation for this specific slide
 				room.mu.Lock()
 				if room.AnnotationData == nil {
 					room.AnnotationData = make(map[int]string)
@@ -316,7 +305,6 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 				log.Printf("📝 Saved annotation for slide %d", slideNum)
 
-				// Broadcast annotation to all students with correct structure
 				broadcastMessage := Message{
 					Type: "annotation",
 					Role: "teacher",
@@ -327,7 +315,6 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 					Timestamp: time.Now(),
 				}
 
-				// Send to all peers (students will receive this)
 				room.mu.RLock()
 				for _, otherPeer := range room.Peers {
 					if err := otherPeer.Conn.WriteJSON(broadcastMessage); err != nil {
@@ -336,13 +323,12 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 				}
 				room.mu.RUnlock()
 			}
+
 		default:
-			// Broadcast other messages
 			broadcastToRoom(room, msg)
 		}
 	}
 
-	// Cleanup
 	roomsMu.Lock()
 	delete(room.Peers, peerID)
 	if room.TeacherPeer != nil && room.TeacherPeer.ID == peerID {
@@ -351,7 +337,6 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	roomsMu.Unlock()
 }
 
-// PWA Handler with PDF.js support
 func servePWA(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	w.Header().Set("Pragma", "no-cache")
@@ -362,138 +347,245 @@ func servePWA(w http.ResponseWriter, r *http.Request) {
 	pwaHTML := fmt.Sprintf(`<!DOCTYPE html>
 <html lang="en">
 <head>
-   <meta charset="UTF-8">
-   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-   <title>Rural Classroom</title>
-   <link rel="manifest" href="/manifest.json">
-   <link rel="stylesheet" href="/static/style.css?v=%s">
-   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-   <meta name="theme-color" content="#2196F3">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rural Classroom</title>
+    <link rel="stylesheet" href="/static/style.css?v=%s">
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#4285f4">
+    <link rel="apple-touch-icon" href="/static/icon-192.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Rural Classroom">
 </head>
 <body>
-   <div class="offline-indicator" id="offlineIndicator">
-       📶 You're offline. Content will sync when connection returns.
-   </div>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="header">
+            <div class="class-info">
+                <h1>Lecture Name</h1>
+                <p>Lecture Topic</p>
+            </div>
+            <div class="lesson-info">
+                <span>Teacher</span>
+                <span>•</span>
+                <span>Session 1</span>
+                <span>•</span>
+                <span id="currentDate">Aug 31, 2025</span>
+            </div>
+            <div class="header-actions">
+                <button id="joinBtn" class="btn btn-primary">🚀 Join Class</button>
+                <button id="muteBtn" class="btn btn-secondary" disabled>🔇 Mute</button>
+            </div>
+        </header>
 
-   <div class="app-container">
-       <!-- Header -->
-       <header class="header">
-           <div class="class-info">
-               <h1 id="classTitle">Lecture Name</h1>
-               <p id="classSubtitle">Lecture Topic</p>
-           </div>
-           <div class="lesson-info">
-               <span id="teacherName">Teacher</span>
-               <span>•</span>
-               <span id="lessonNumber">Session 1</span>
-               <span>•</span>
-               <span id="currentDate"></span>
-           </div>
-           <div class="header-actions">
-               <button class="btn btn-primary" id="joinBtn">
-                   🚀 Join Class
-               </button>
-               <button class="btn btn-secondary" id="muteBtn" disabled>
-                   🔇 Mute
-               </button>
-           </div>
-       </header>
+        <!-- Main Content Area -->
+        <main class="main-content">
+            <div class="slide-container">
+                <div id="slideDisplay" class="slide-display">
+                    <canvas id="pdfCanvas" style="display: none;"></canvas>
+                    <div class="slide-content" id="slideContent">
+                        <h2 id="slideTitle">Upload Slides to Begin</h2>
+                        <p id="slideText">Teacher: Upload PDF or PowerPoint to start the lesson</p>
+                        <img id="slideImage" src="" alt="" style="display: none;">
+                    </div>
+                    <canvas id="annotationCanvas" style="display: none;"></canvas>
+                    <div id="slideCounter" class="slide-counter">Slide 1</div>
+                </div>
+            </div>
+        </main>
 
-       <!-- Main Slide Area -->
-       <main class="main-content">
-           <div class="slide-container">
-               <div class="slide-display" id="slideDisplay">
-                   <div class="slide-counter" id="slideCounter">Slide 1</div>
-                   <div class="slide-content" id="slideContent">
-                       <h2 id="slideTitle">Upload Slides to Begin</h2>
-                       <p id="slideText">Teacher: Upload PDF or PowerPoint to start the lesson</p>
-                       <img id="slideImage" src="" alt="Slide" style="display: none; max-width: 100%%; max-height: 80%%; object-fit: contain;">
-                       <canvas id="pdfCanvas" style="display: none; max-width: 100%%; max-height: 100%%;"></canvas>
-                   </div>
-                   <canvas id="annotationCanvas" style="position: absolute; top: 0; left: 0; display: none;"></canvas>
-               </div>
-           </div>
-       </main>
+        <!-- Chat Sidebar -->
+        <aside class="chat-sidebar">
+            <div class="chat-header">
+                <h3>💬 Chat</h3>
+                <span id="chatStatus" class="chat-status">Live</span>
+            </div>
+            <div id="chatMessages" class="chat-messages">
+                <!-- Messages will be populated here -->
+            </div>
+            <div class="chat-input-area">
+                <div class="chat-input-group">
+                    <input type="text" id="messageInput" class="chat-input" placeholder="Type your message..." disabled>
+                    <button id="sendBtn" class="btn-send" disabled>➤</button>
+                </div>
+            </div>
+        </aside>
 
-       <!-- Chat Sidebar -->
-       <aside class="chat-sidebar">
-           <div class="chat-header">
-               <h3>💬 Chat</h3>
-               <span class="chat-status" id="chatStatus">Chat is disabled</span>
-           </div>
-           <div class="chat-messages" id="chatMessages">
-               <div class="loading">
-                   <div class="spinner"></div>
-                   Chats will only be visible in a live class
-               </div>
-           </div>
-           <div class="chat-input-area">
-               <div class="chat-input-group">
-                   <input type="text" class="chat-input" id="messageInput" placeholder="Type your message..." disabled>
-                   <button class="btn-send" id="sendBtn" disabled>
-                       ➤
-                   </button>
-               </div>
-           </div>
-       </aside>
+        <!-- Player Controls -->
+        <section class="player-controls">
+            <div class="playback-controls">
+                <button id="prevBtn" class="control-btn" title="Previous Slide">⏮</button>
+                <button id="playPauseBtn" class="control-btn" title="Play/Pause">▶</button>
+                <button id="nextBtn" class="control-btn" title="Next Slide">⏭</button>
+            </div>
 
-       <!-- Player Controls -->
-       <div class="player-controls">
-           <div class="playback-controls">
-               <button class="control-btn" id="prevBtn" title="Previous Slide">
-                   ⏮
-               </button>
-               <button class="control-btn" id="playPauseBtn" title="Play/Pause">
-                   ▶
-               </button>
-               <button class="control-btn" id="nextBtn" title="Next Slide">
-                   ⏭
-               </button>
-           </div>
+            <div class="progress-area">
+                <span class="time-display" id="currentTime">00:00</span>
+                <div id="progressBar" class="progress-bar">
+                    <div id="progressFilled" class="progress-filled"></div>
+                </div>
+                <span class="time-display" id="totalTime">--:--</span>
+            </div>
 
-           <div class="progress-area">
-               <span class="time-display" id="currentTime">00:00</span>
-               <div class="progress-bar" id="progressBar">
-                   <div class="progress-filled" id="progressFilled"></div>
-               </div>
-               <span class="time-display" id="totalTime">--:--</span>
-           </div>
+            <div class="volume-controls">
+                <button id="volumeBtn" class="control-btn" title="Volume">🔊</button>
+                <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="50">
+            </div>
 
-           <div class="volume-controls">
-               <button class="control-btn" id="volumeBtn" title="Volume">
-                   🔊
-               </button>
-               <input type="range" class="volume-slider" id="volumeSlider" min="0" max="100" value="50">
-           </div>
+            <!-- Teacher Controls -->
+            <div id="teacherControls" class="teacher-controls" style="display: none;">
+                <button id="uploadBtn" class="btn-teacher" title="Upload Slides">📁 Upload Slides</button>
+                <input type="file" id="slideUpload" accept=".pdf,.ppt,.pptx" style="display: none;">
+                <button id="penToggleBtn" class="btn-teacher" popovertarget="annotationPopup" title="Start Annotation">🖊️</button>
+            </div>
+        </section>
+    </div>
 
-           <div class="annotation-controls" id="annotationControls" style="display: none;">
-               <button class="control-btn" id="penBtn" title="Pen">✏️</button>
-               <button class="control-btn" id="highlighterBtn" title="Highlighter">🖍️</button>
-               <button class="control-btn" id="eraserBtn" title="Eraser">🧹</button>
-               <input type="color" id="colorPicker" value="#ff0000" title="Color">
-               <input type="range" id="brushSize" min="1" max="20" value="3" title="Brush Size">
-           </div>
+    <!-- Annotation Settings Popup -->
+    <div id="annotationPopup" popover="manual" class="annotation-settings-popup">
+        <h3>Annotation Tools</h3>
+        
+        <div class="setting-group">
+            <label>Tools</label>
+            <div class="tool-options">
+                <button class="popup-tool-btn active" data-tool="pen" title="Pen">🖊️</button>
+                <button class="popup-tool-btn" data-tool="eraser" title="Eraser">🧹</button>
+            </div>
+        </div>
 
-           <div class="teacher-controls" id="teacherControls" style="display: none;">
-               <input type="file" id="slideUpload" accept=".pdf,.ppt,.pptx" style="display: none;">
-               <button class="btn-teacher" id="uploadBtn">📁 Upload Slides</button>
-               <button class="btn-teacher" id="annotateBtn">✏️ Annotate</button>
-               <button class="btn-teacher" id="recordBtn">⏺ Record</button>
-               <button class="btn-teacher" id="pollBtn">📊 Poll</button>
-               <button class="btn-teacher" id="settingsBtn">⚙ Settings</button>
-           </div>
-       </div>
-   </div>
+        <div id="colorGroup" class="setting-group">
+            <label>Colors</label>
+            <div class="color-grid">
+                <button class="popup-color-btn active" data-color="#ff0000" style="background-color: #ff0000;" title="Red"></button>
+                <button class="popup-color-btn" data-color="#0066ff" style="background-color: #0066ff;" title="Blue"></button>
+                <button class="popup-color-btn" data-color="#00cc00" style="background-color: #00cc00;" title="Green"></button>
+                <button class="popup-color-btn" data-color="#ff9900" style="background-color: #ff9900;" title="Orange"></button>
+                <button class="popup-color-btn" data-color="#9900ff" style="background-color: #9900ff;" title="Purple"></button>
+                <button class="popup-color-btn" data-color="#000000" style="background-color: #000000;" title="Black"></button>
+            </div>
+        </div>
 
-   <script src="/static/app.js?v=%s"></script>
+        <div id="sizeGroup" class="setting-group">
+            <label>Size: <span id="sizeValue">4px</span></label>
+            <input type="range" id="popupSize" min="1" max="50" value="4">
+        </div>
+
+        <div class="popup-actions">
+            <button id="closePopup" class="btn-secondary">Close</button>
+        </div>
+    </div>
+
+    <!-- Offline Indicator -->
+    <div id="offlineIndicator" class="offline-indicator" style="display: none;">
+        📡 You are offline - some features may not work
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
+    <script src="/static/app.js?v=%s"></script>
 </body>
 </html>`, timestamp, timestamp)
 
-	w.Header().Set("Content-Type", "text/html")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Write([]byte(pwaHTML))
 }
 
-func handleLogin(w http.ResponseWriter, r *http.Request)        {}
-func handleGetClasses(w http.ResponseWriter, r *http.Request)   {}
-func serveManifest(w http.ResponseWriter, r *http.Request)      {}
-func serveServiceWorker(w http.ResponseWriter, r *http.Request) {}
+func serveManifest(w http.ResponseWriter, r *http.Request) {
+	manifest := map[string]interface{}{
+		"name":             "Rural Classroom",
+		"short_name":       "Classroom",
+		"description":      "Remote learning platform for rural areas",
+		"start_url":        "/",
+		"display":          "standalone",
+		"background_color": "#ffffff",
+		"theme_color":      "#4285f4",
+		"icons": []map[string]string{
+			{
+				"src":   "/static/icon-192.png",
+				"sizes": "192x192",
+				"type":  "image/png",
+			},
+			{
+				"src":   "/static/icon-512.png",
+				"sizes": "512x512",
+				"type":  "image/png",
+			},
+		},
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(manifest)
+}
+
+func serveServiceWorker(w http.ResponseWriter, r *http.Request) {
+	swContent := `
+const CACHE_NAME = 'rural-classroom-v1';
+const urlsToCache = [
+  '/',
+  '/static/style.css',
+  '/static/app.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
+];
+
+self.addEventListener('install', function(event) {
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then(function(cache) {
+        return cache.addAll(urlsToCache);
+      })
+  );
+});
+
+self.addEventListener('fetch', function(event) {
+  event.respondWith(
+    caches.match(event.request)
+      .then(function(response) {
+        if (response) {
+          return response;
+        }
+        return fetch(event.request);
+      }
+    )
+  );
+});`
+
+	w.Header().Set("Content-Type", "application/javascript")
+	w.Write([]byte(swContent))
+}
+
+func handleLogin(w http.ResponseWriter, r *http.Request) {
+	// Simple mock login
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"user": map[string]interface{}{
+			"id":       1,
+			"username": "teacher",
+			"role":     "teacher",
+		},
+	})
+}
+
+func handleGetClasses(w http.ResponseWriter, r *http.Request) {
+	// Mock classes
+	classes := []map[string]interface{}{
+		{
+			"id":          1,
+			"title":       "Mathematics Grade 10",
+			"description": "Basic algebra and geometry",
+			"is_live":     true,
+		},
+		{
+			"id":          2,
+			"title":       "Science Grade 9",
+			"description": "Physics and chemistry fundamentals",
+			"is_live":     false,
+		},
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(classes)
+}
