@@ -88,7 +88,7 @@ class RuralClassroom {
         this.loadFromStorage();
         this.setupUnloadHandler();
         this.setupAudioPermissionMonitoring();
-        console.log('🎓 Rural Classroom initialized with teacher broadcasting support');
+        console.log('Classroom initialized with teacher broadcasting support');
     }
 
     setupCanvas() {
@@ -1610,7 +1610,7 @@ class RuralClassroom {
 
 // Initialize the application
 document.addEventListener('DOMContentLoaded', () => {
-    console.log('🎓 Rural Classroom - Loading with teacher broadcasting...');
+    console.log('🎓 Classroom - Loading with teacher broadcasting...');
     new RuralClassroom();
 });
 

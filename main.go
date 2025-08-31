@@ -551,7 +551,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 }
 
 func main() {
-	fmt.Println("🎓 Rural Classroom - Starting Server with Teacher Broadcasting...")
+	fmt.Println("Classroom - Starting Server with Teacher Broadcasting...")
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -595,7 +595,7 @@ func main() {
 	r.PathPrefix("/static/uploads/").Handler(http.StripPrefix("/static/uploads/", http.FileServer(http.Dir("static/uploads/"))))
 	r.PathPrefix("/static/").Handler(http.StripPrefix("/static/", http.FileServer(http.Dir("static/"))))
 
-	fmt.Printf("🎓 Rural Classroom Server starting on port %s\n", port)
+	fmt.Printf("Classroom Server starting on port %s\n", port)
 	fmt.Printf("🌐 Ready for Railway deployment!\n")
 	fmt.Printf("📱 WebSocket support enabled\n")
 	fmt.Printf("📢 Teacher broadcasting mode enabled\n")
@@ -626,8 +626,8 @@ func servePWA(w http.ResponseWriter, r *http.Request) {
     <div class="app-container">
         <div class="header">
             <div class="class-info">
-                <h1>📚 Rural Classroom</h1>
-                <p>Interactive Learning Platform</p>
+                <h1>Classroom</h1>
+                <p>Lecture Topic</p>
             </div>
             <div class="lesson-info">
                 <span id="currentDate">Today</span>
@@ -642,8 +642,8 @@ func servePWA(w http.ResponseWriter, r *http.Request) {
             <div class="slide-container">
                 <div id="slideDisplay" class="slide-display">
                     <div class="slide-content">
-                        <h2>Welcome to Rural Classroom</h2>
-                        <p>Teacher: Upload PDF or PowerPoint to start the lesson</p>
+                        <h2>Welcome to Classroom</h2>
+                        <p>Teacher: Upload Lecture PDF to start the lesson</p>
                     </div>
                     <div id="slideCounter" class="slide-counter">Slide 1</div>
                     
@@ -756,7 +756,7 @@ func servePWA(w http.ResponseWriter, r *http.Request) {
 
 func serveManifest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Write([]byte(`{"name": "Rural Classroom", "short_name": "Classroom"}`))
+	w.Write([]byte(`{"name": "Classroom", "short_name": "Classroom"}`))
 }
 
 func serveServiceWorker(w http.ResponseWriter, r *http.Request) {
