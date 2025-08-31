@@ -54,6 +54,34 @@ class RuralClassroom {
 
         this.initializeApp();
     }
+    // ✅ NEW: Audio diagnostics
+    async runAudioDiagnostics() {
+        console.log('🔍 Running audio diagnostics...');
+
+        // Check permissions
+        try {
+            const permission = await navigator.permissions.query({ name: 'microphone' });
+            console.log('🎤 Microphone permission:', permission.state);
+        } catch (e) {
+            console.log('🎤 Permission query not supported');
+        }
+
+        // Check available devices
+        try {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const audioInputs = devices.filter(device => device.kind === 'audioinput');
+            console.log('🎤 Available audio inputs:', audioInputs.length);
+        } catch (e) {
+            console.error('🎤 Device enumeration failed:', e);
+        }
+
+        // Check connection states
+        console.log('🔗 Current peer connections:');
+        for (const [peerId, pc] of this.peerConnections) {
+            console.log(`  ${peerId}: ice=${pc.iceConnectionState}, connection=${pc.connectionState}`);
+        }
+    }
+
 
     initializeApp() {
         this.setupCanvas();
@@ -61,6 +89,7 @@ class RuralClassroom {
         this.updateCurrentDate();
         this.loadFromStorage();
         this.setupUnloadHandler();
+        this.setupAudioPermissionMonitoring();
         console.log('🎓 Rural Classroom initialized with audio chat support');
     }
 
@@ -157,37 +186,13 @@ class RuralClassroom {
         console.log('✅ Event listeners configured with audio support');
     }
 
-    // ✅ ENHANCED: Audio Chat Methods
+    // ✅ ENHANCED: Audio toggle with retry and better error handling
     async toggleAudio() {
         const audioBtn = document.getElementById('audioToggleBtn');
 
         if (!this.audioEnabled) {
-            try {
-                console.log('🎤 Requesting microphone access...');
-                this.localStream = await navigator.mediaDevices.getUserMedia({
-                    audio: {
-                        echoCancellation: true,
-                        noiseSuppression: true,
-                        autoGainControl: true
-                    }
-                });
-
-                console.log('🎤 Microphone access granted, tracks:', this.localStream.getTracks());
-                this.audioEnabled = true;
-                audioBtn.textContent = '🎤 Audio On';
-                audioBtn.classList.add('active');
-
-                this.sendWSMessage('audio-toggle', { enabled: true });
-
-                setTimeout(() => {
-                    this.sendWSMessage('request-peer-list', {});
-                }, 500);
-
-                this.addChatMessage('System', 'Audio enabled - connecting to other participants', 'system');
-            } catch (error) {
-                console.error('❌ Failed to access microphone:', error);
-                this.addChatMessage('System', 'Failed to access microphone. Please check permissions.', 'error');
-            }
+            // Try to enable audio with retries
+            await this.enableAudioWithRetry(3);
         } else {
             this.stopAudio();
             audioBtn.textContent = '🎤 Audio Off';
@@ -197,8 +202,76 @@ class RuralClassroom {
         }
     }
 
+// ✅ NEW: Enable audio with retry mechanism
+    async enableAudioWithRetry(maxAttempts = 3) {
+        const audioBtn = document.getElementById('audioToggleBtn');
+
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                console.log(`🎤 Attempt ${attempt}/${maxAttempts}: Requesting microphone access...`);
+
+                // Stop any existing stream first
+                if (this.localStream) {
+                    this.localStream.getTracks().forEach(track => track.stop());
+                    this.localStream = null;
+                }
+
+                // Request fresh microphone access
+                this.localStream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true,
+                        sampleRate: 48000,  // ✅ ADD: Consistent sample rate
+                        channelCount: 1     // ✅ ADD: Mono for better compatibility
+                    }
+                });
+
+                console.log(`✅ Attempt ${attempt}: Microphone access granted`);
+                this.audioEnabled = true;
+                audioBtn.textContent = '🎤 Audio On';
+                audioBtn.classList.add('active');
+
+                this.sendWSMessage('audio-toggle', { enabled: true });
+
+                // Wait before requesting peer list to ensure server state is updated
+                setTimeout(() => {
+                    this.sendWSMessage('request-peer-list', {});
+                }, 1000);
+
+                this.addChatMessage('System', `Audio enabled (attempt ${attempt})`, 'system');
+                return; // Success - exit retry loop
+
+            } catch (error) {
+                console.error(`❌ Attempt ${attempt} failed:`, error);
+
+                if (attempt === maxAttempts) {
+                    // Final attempt failed
+                    audioBtn.textContent = '🎤 Audio Failed';
+                    audioBtn.classList.remove('active');
+                    this.addChatMessage('System',
+                        `Failed to access microphone after ${maxAttempts} attempts. Please check permissions and try again.`,
+                        'error');
+                } else {
+                    // Wait before next attempt
+                    await new Promise(resolve => setTimeout(resolve, 1000));
+                }
+            }
+        }
+    }
+
+
+    // ✅ ENHANCED: Peer connection with automatic restart on failure
     async createPeerConnection(peerId) {
         console.log(`🔗 Creating peer connection with: ${peerId}`);
+
+        // Clean up existing connection if any
+        if (this.peerConnections.has(peerId)) {
+            console.log(`🔄 Cleaning up existing connection with ${peerId}`);
+            const existingPc = this.peerConnections.get(peerId);
+            existingPc.close();
+            this.peerConnections.delete(peerId);
+        }
 
         const peerConnection = new RTCPeerConnection(this.rtcConfiguration);
         this.peerConnections.set(peerId, peerConnection);
@@ -226,8 +299,24 @@ class RuralClassroom {
             }
         };
 
+        // ✅ ENHANCED: Better connection state handling with restart
         peerConnection.oniceconnectionstatechange = () => {
-            console.log(`🧊 ICE connection with ${peerId}: ${peerConnection.iceConnectionState}`);
+            const state = peerConnection.iceConnectionState;
+            console.log(`🧊 ICE connection with ${peerId}: ${state}`);
+
+            if (state === 'failed') {
+                console.log(`❌ ICE connection failed with ${peerId}, attempting restart...`);
+                this.restartIceConnection(peerId);
+            } else if (state === 'disconnected') {
+                console.log(`⚠️ ICE connection disconnected with ${peerId}, monitoring...`);
+                // Set a timer to restart if still disconnected after 5 seconds
+                setTimeout(() => {
+                    if (peerConnection.iceConnectionState === 'disconnected') {
+                        console.log(`🔄 Connection still disconnected with ${peerId}, restarting...`);
+                        this.restartIceConnection(peerId);
+                    }
+                }, 5000);
+            }
         };
 
         peerConnection.onconnectionstatechange = () => {
@@ -238,7 +327,8 @@ class RuralClassroom {
                 this.addChatMessage('System', '🎉 Audio connection established!', 'success');
             } else if (state === 'failed') {
                 console.error(`❌ Connection failed with ${peerId}`);
-                this.peerConnections.delete(peerId);
+                this.addChatMessage('System', '❌ Audio connection failed, retrying...', 'error');
+                this.restartPeerConnection(peerId);
             }
         };
 
@@ -258,8 +348,59 @@ class RuralClassroom {
             });
         } catch (error) {
             console.error(`❌ Error creating offer for ${peerId}:`, error);
+            // Clean up failed connection
+            this.peerConnections.delete(peerId);
         }
     }
+
+// ✅ NEW: ICE restart mechanism
+    async restartIceConnection(peerId) {
+        const peerConnection = this.peerConnections.get(peerId);
+        if (!peerConnection) return;
+
+        try {
+            console.log(`🔄 Restarting ICE connection with ${peerId}`);
+
+            // Create new offer with ICE restart
+            const offer = await peerConnection.createOffer({ iceRestart: true });
+            await peerConnection.setLocalDescription(offer);
+
+            this.sendWSMessage('webrtc-offer', {
+                offer: offer,
+                targetPeer: peerId
+            });
+
+            this.addChatMessage('System', 'Restarting audio connection...', 'system');
+        } catch (error) {
+            console.error(`❌ ICE restart failed for ${peerId}:`, error);
+            this.restartPeerConnection(peerId);
+        }
+    }
+
+// ✅ NEW: Complete peer connection restart
+    async restartPeerConnection(peerId) {
+        console.log(`🔄 Completely restarting peer connection with ${peerId}`);
+
+        // Close existing connection
+        if (this.peerConnections.has(peerId)) {
+            this.peerConnections.get(peerId).close();
+            this.peerConnections.delete(peerId);
+        }
+
+        // Remove existing audio element
+        if (this.remoteAudioElements.has(peerId)) {
+            this.remoteAudioElements.get(peerId).remove();
+            this.remoteAudioElements.delete(peerId);
+        }
+
+        // Wait a bit then recreate connection
+        setTimeout(() => {
+            if (this.audioEnabled) {
+                this.createPeerConnection(peerId);
+            }
+        }, 2000);
+    }
+
 
     handleRemoteStream(peerId, stream) {
         console.log(`🎵 Receiving audio from peer: ${peerId}`);
@@ -307,7 +448,7 @@ class RuralClassroom {
         this.audioEnabled = false;
     }
 
-    // ✅ ENHANCED: Better peer list handling
+    // ✅ ENHANCED: Better peer list handling with staggered connections
     async handlePeerList(peers) {
         console.log('📋 Received peer list:', peers);
 
@@ -316,16 +457,39 @@ class RuralClassroom {
             return;
         }
 
+        // Remove connections to peers no longer in the list
+        for (const [peerId, connection] of this.peerConnections) {
+            const peerStillExists = peers.some(peer => peer.id === peerId);
+            if (!peerStillExists) {
+                console.log(`🗑️ Removing connection to departed peer ${peerId}`);
+                connection.close();
+                this.peerConnections.delete(peerId);
+
+                if (this.remoteAudioElements.has(peerId)) {
+                    this.remoteAudioElements.get(peerId).remove();
+                    this.remoteAudioElements.delete(peerId);
+                }
+            }
+        }
+
+        // Create connections to new audio-enabled peers with staggered timing
+        let delay = 0;
         for (const peer of peers) {
             console.log(`Checking peer: ${peer.id}, audioEnabled: ${peer.audioEnabled}, isTeacher: ${peer.isTeacher}`);
 
-            // Connect to all audio-enabled peers (server will handle filtering)
             if (peer.audioEnabled && !this.peerConnections.has(peer.id)) {
-                console.log(`🔗 Creating connection with peer ${peer.id}`);
-                await this.createPeerConnection(peer.id);
+                console.log(`🔗 Creating connection with peer ${peer.id} (delay: ${delay}ms)`);
+
+                // Stagger connections to avoid overwhelming the browser
+                setTimeout(() => {
+                    this.createPeerConnection(peer.id);
+                }, delay);
+
+                delay += 500; // 500ms delay between each connection
             }
         }
     }
+
 
     requestAudioPermissions() {
         if (this.userRole === 'teacher') {
