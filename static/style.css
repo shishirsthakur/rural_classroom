@@ -1,4 +1,4 @@
-/* Rural Classroom - Full Screen Slides Layout */
+/* Rural Classroom - Full Screen Slides Layout with Audio Chat */
 
 * {
     margin: 0;
@@ -448,6 +448,42 @@ body {
     cursor: pointer;
 }
 
+/* ✅ NEW: Audio Controls Styling */
+.audio-controls {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-left: 12px;
+}
+
+#audioToggleBtn {
+    font-size: 14px;
+    min-width: 100px;
+    height: 40px;
+    transition: all 0.3s ease;
+    background: #666;
+    color: white;
+}
+
+#audioToggleBtn.active {
+    background: #4CAF50;
+    color: white;
+    box-shadow: 0 0 10px rgba(76, 175, 80, 0.5);
+}
+
+#audioToggleBtn.active:hover {
+    background: #45a049;
+}
+
+#requestAudioBtn {
+    background: #ff9800;
+    color: white;
+}
+
+#requestAudioBtn:hover {
+    background: #f57c00;
+}
+
 /* ✅ FIXED: Teacher Controls Z-Index */
 .teacher-controls {
     display: flex;
@@ -488,6 +524,36 @@ body {
 
 #penToggleBtn.active:hover {
     background: #cc3333;
+}
+
+/* ✅ NEW: Audio Status Indicators */
+.peer-audio-indicator {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #ff4444;
+    margin-left: 4px;
+}
+
+.peer-audio-indicator.active {
+    background: #4CAF50;
+    animation: audioActive 1s infinite;
+}
+
+@keyframes audioActive {
+    0% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.2); opacity: 0.7; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+/* Audio connection status in chat */
+.message-system .message-author {
+    color: #ff9800;
+}
+
+.message-own .message-author {
+    color: #4CAF50;
 }
 
 /* ✅ FIXED: Annotation Settings Popup with Proper Z-Index */
@@ -836,6 +902,22 @@ body {
         margin-left: 16px;
     }
 
+    /* ✅ NEW: Mobile audio controls */
+    .audio-controls {
+        margin-left: 8px;
+    }
+
+    #audioToggleBtn {
+        font-size: 12px;
+        min-width: 80px;
+        height: 36px;
+    }
+
+    #requestAudioBtn {
+        font-size: 12px;
+        padding: 6px 8px;
+    }
+
     .chat-messages {
         padding: 12px;
     }
@@ -884,6 +966,13 @@ body {
 
     .progress-area {
         margin: 0 12px;
+    }
+
+    /* ✅ NEW: Extra small mobile audio controls */
+    #audioToggleBtn {
+        font-size: 10px;
+        min-width: 70px;
+        height: 32px;
     }
 }
 

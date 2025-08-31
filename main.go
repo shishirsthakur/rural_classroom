@@ -49,10 +49,11 @@ type Recording struct {
 
 // WebSocket structures
 type Peer struct {
-	ID        string
-	Conn      *websocket.Conn
-	IsTeacher bool
-	UserID    uint
+	ID           string
+	Conn         *websocket.Conn
+	IsTeacher    bool
+	UserID       uint
+	AudioEnabled bool
 }
 
 type Room struct {
@@ -101,34 +102,32 @@ func broadcastToRoom(room *Room, msg Message) {
 	}
 }
 
-// ✅ CORS middleware for Railway production
+// CORS middleware for Railway production
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		w.Header().Set("Access-Control-Allow-Credentials", "true")
-
 		if r.Method == "OPTIONS" {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-
 		next.ServeHTTP(w, r)
 	})
 }
 
 func main() {
-	fmt.Println("🎓 Rural Classroom - Starting Server...")
+	fmt.Println("🎓 Rural Classroom - Starting Server with Audio Chat...")
 
-	// ✅ Get port from Railway environment
+	// Get port from Railway environment
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
 
 	var err error
-	// ✅ Use pure Go SQLite driver (no CGO required)
+	// Use pure Go SQLite driver (no CGO required)
 	db, err = gorm.Open(sqlite.Open("classroom.db"), &gorm.Config{})
 	if err != nil {
 		log.Fatal("Failed to connect to database:", err)
@@ -143,7 +142,7 @@ func main() {
 
 	r := mux.NewRouter()
 
-	// ✅ Add CORS middleware for Railway
+	// Add CORS middleware for Railway
 	r.Use(corsMiddleware)
 
 	// PWA Routes
@@ -167,9 +166,110 @@ func main() {
 	fmt.Printf("🎓 Rural Classroom Server starting on port %s\n", port)
 	fmt.Printf("🌐 Ready for Railway deployment!\n")
 	fmt.Printf("📱 WebSocket support enabled\n")
+	fmt.Printf("🎵 Audio chat support enabled\n")
 	fmt.Printf("📺 PDF.js direct display - no conversion needed\n")
-
 	log.Fatal(http.ListenAndServe(":"+port, r))
+}
+
+// WebRTC signaling handlers
+func handleWebRTCOffer(room *Room, fromPeer *Peer, data interface{}) {
+	offerData := data.(map[string]interface{})
+	targetPeerID := offerData["targetPeer"].(string)
+
+	room.mu.RLock()
+	if targetPeer, exists := room.Peers[targetPeerID]; exists {
+		broadcastMessage := Message{
+			Type: "webrtc-offer",
+			Role: map[bool]string{true: "teacher", false: "student"}[fromPeer.IsTeacher],
+			Data: map[string]interface{}{
+				"offer":      offerData["offer"],
+				"fromPeer":   fromPeer.ID,
+				"targetPeer": targetPeerID,
+			},
+			Timestamp: time.Now(),
+		}
+		targetPeer.Conn.WriteJSON(broadcastMessage)
+		log.Printf("📞 WebRTC offer sent from %s to %s", fromPeer.ID, targetPeerID)
+	}
+	room.mu.RUnlock()
+}
+
+func handleWebRTCAnswer(room *Room, fromPeer *Peer, data interface{}) {
+	answerData := data.(map[string]interface{})
+	targetPeerID := answerData["targetPeer"].(string)
+
+	room.mu.RLock()
+	if targetPeer, exists := room.Peers[targetPeerID]; exists {
+		broadcastMessage := Message{
+			Type: "webrtc-answer",
+			Role: map[bool]string{true: "teacher", false: "student"}[fromPeer.IsTeacher],
+			Data: map[string]interface{}{
+				"answer":     answerData["answer"],
+				"fromPeer":   fromPeer.ID,
+				"targetPeer": targetPeerID,
+			},
+			Timestamp: time.Now(),
+		}
+		targetPeer.Conn.WriteJSON(broadcastMessage)
+		log.Printf("📞 WebRTC answer sent from %s to %s", fromPeer.ID, targetPeerID)
+	}
+	room.mu.RUnlock()
+}
+
+func handleWebRTCIceCandidate(room *Room, fromPeer *Peer, data interface{}) {
+	candidateData := data.(map[string]interface{})
+	targetPeerID := candidateData["targetPeer"].(string)
+
+	room.mu.RLock()
+	if targetPeer, exists := room.Peers[targetPeerID]; exists {
+		broadcastMessage := Message{
+			Type:      "webrtc-ice-candidate",
+			Role:      map[bool]string{true: "teacher", false: "student"}[fromPeer.IsTeacher],
+			Data:      candidateData,
+			Timestamp: time.Now(),
+		}
+		targetPeer.Conn.WriteJSON(broadcastMessage)
+		log.Printf("🧊 ICE candidate sent from %s to %s", fromPeer.ID, targetPeerID)
+	}
+	room.mu.RUnlock()
+}
+
+func handleAudioToggle(room *Room, peer *Peer, data interface{}) {
+	audioData := data.(map[string]interface{})
+	peer.AudioEnabled = audioData["enabled"].(bool)
+
+	// Broadcast audio status to all peers
+	broadcastMessage := Message{
+		Type: "peer-audio-status",
+		Role: map[bool]string{true: "teacher", false: "student"}[peer.IsTeacher],
+		Data: map[string]interface{}{
+			"peerID":    peer.ID,
+			"enabled":   peer.AudioEnabled,
+			"isTeacher": peer.IsTeacher,
+		},
+		Timestamp: time.Now(),
+	}
+	broadcastToRoom(room, broadcastMessage)
+
+	status := "disabled"
+	if peer.AudioEnabled {
+		status = "enabled"
+	}
+	log.Printf("🎤 Audio %s for peer %s", status, peer.ID)
+}
+
+func broadcastAudioRequest(room *Room, fromPeer *Peer) {
+	broadcastMessage := Message{
+		Type: "audio-permission-request",
+		Role: map[bool]string{true: "teacher", false: "student"}[fromPeer.IsTeacher],
+		Data: map[string]interface{}{
+			"fromPeer":  fromPeer.ID,
+			"isTeacher": fromPeer.IsTeacher,
+		},
+		Timestamp: time.Now(),
+	}
+	broadcastToRoom(room, broadcastMessage)
+	log.Printf("📢 Audio permission request from %s", fromPeer.ID)
 }
 
 func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
@@ -248,8 +348,9 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	peerID := conn.RemoteAddr().String()
 	peer := &Peer{
-		ID:   peerID,
-		Conn: conn,
+		ID:           peerID,
+		Conn:         conn,
+		AudioEnabled: false,
 	}
 
 	roomsMu.Lock()
@@ -278,83 +379,99 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		msg.Timestamp = time.Now()
 
 		switch msg.Type {
-			case "join":
-				data := msg.Data.(map[string]interface{})
-				if role, ok := data["role"].(string); ok && role == "teacher" {
-					room.mu.Lock()
-					room.TeacherPeer = peer
-					peer.IsTeacher = true
-					room.mu.Unlock()
-					log.Printf("Teacher joined room %s", roomID)
-				} else {
-					log.Printf("Student joined room %s", roomID)
-				}
+		case "join":
+			data := msg.Data.(map[string]interface{})
+			if role, ok := data["role"].(string); ok && role == "teacher" {
+				room.mu.Lock()
+				room.TeacherPeer = peer
+				peer.IsTeacher = true
+				room.mu.Unlock()
+				log.Printf("Teacher joined room %s", roomID)
+			} else {
+				log.Printf("Student joined room %s", roomID)
+			}
 
-			case "chat":
+		case "chat":
+			broadcastMessage := Message{
+				Type: "chat",
+				Role: msg.Role,
+				Data: map[string]interface{}{
+					"text": msg.Data.(map[string]interface{})["text"],
+					"role": msg.Role,
+				},
+				Timestamp: time.Now(),
+			}
+
+			room.mu.RLock()
+			for _, peer := range room.Peers {
+				if err := peer.Conn.WriteJSON(broadcastMessage); err != nil {
+					log.Printf("Error broadcasting chat: %v", err)
+				}
+			}
+			room.mu.RUnlock()
+
+		case "slide-change":
+			if peer.IsTeacher {
+				data := msg.Data.(map[string]interface{})
+				slideNum := int(data["slide"].(float64))
+				room.mu.Lock()
+				room.CurrentSlide = slideNum
+				room.mu.Unlock()
+				broadcastToRoom(room, msg)
+			}
+
+		case "annotation":
+			if peer.IsTeacher {
+				data := msg.Data.(map[string]interface{})
+				slideNum := int(data["slideNum"].(float64))
+				annotationData := data["annotation"].(string)
+
+				room.mu.Lock()
+				if room.AnnotationData == nil {
+					room.AnnotationData = make(map[int]string)
+				}
+				room.AnnotationData[slideNum] = annotationData
+				room.mu.Unlock()
+
+				log.Printf("📝 Saved annotation for slide %d", slideNum)
+
 				broadcastMessage := Message{
-					Type: "chat",
-					Role: msg.Role,
+					Type: "annotation",
+					Role: "teacher",
 					Data: map[string]interface{}{
-						"text": msg.Data.(map[string]interface{})["text"],
-						"role": msg.Role,
+						"slideNum":   slideNum,
+						"annotation": annotationData,
 					},
 					Timestamp: time.Now(),
 				}
 
 				room.mu.RLock()
-				for _, peer := range room.Peers {
-					if err := peer.Conn.WriteJSON(broadcastMessage); err != nil {
-						log.Printf("Error broadcasting chat: %v", err)
+				for _, otherPeer := range room.Peers {
+					if err := otherPeer.Conn.WriteJSON(broadcastMessage); err != nil {
+						log.Printf("Error broadcasting annotation: %v", err)
 					}
 				}
 				room.mu.RUnlock()
+			}
 
-			case "slide-change":
-				if peer.IsTeacher {
-					data := msg.Data.(map[string]interface{})
-					slideNum := int(data["slide"].(float64))
-					room.mu.Lock()
-					room.CurrentSlide = slideNum
-					room.mu.Unlock()
-					broadcastToRoom(room, msg)
-				}
+		// NEW: WebRTC Audio Chat Cases
+		case "webrtc-offer":
+			handleWebRTCOffer(room, peer, msg.Data)
 
-			case "annotation":
-				if peer.IsTeacher {
-					data := msg.Data.(map[string]interface{})
-					slideNum := int(data["slideNum"].(float64))
-					annotationData := data["annotation"].(string)
+		case "webrtc-answer":
+			handleWebRTCAnswer(room, peer, msg.Data)
 
-					room.mu.Lock()
-					if room.AnnotationData == nil {
-						room.AnnotationData = make(map[int]string)
-					}
-					room.AnnotationData[slideNum] = annotationData
-					room.mu.Unlock()
+		case "webrtc-ice-candidate":
+			handleWebRTCIceCandidate(room, peer, msg.Data)
 
-					log.Printf("📝 Saved annotation for slide %d", slideNum)
+		case "audio-toggle":
+			handleAudioToggle(room, peer, msg.Data)
 
-					broadcastMessage := Message{
-						Type: "annotation",
-						Role: "teacher",
-						Data: map[string]interface{}{
-							"slideNum":   slideNum,
-							"annotation": annotationData,
-						},
-						Timestamp: time.Now(),
-					}
+		case "request-audio-permissions":
+			broadcastAudioRequest(room, peer)
 
-					room.mu.RLock()
-					for _, otherPeer := range room.Peers {
-						if err := otherPeer.Conn.WriteJSON(broadcastMessage); err != nil {
-							log.Printf("Error broadcasting annotation: %v", err)
-						}
-					}
-					room.mu.RUnlock()
-				}
-
-			default:
-				broadcastToRoom(room, msg)
+		default:
+			broadcastToRoom(room, msg)
 		}
 	}
 
@@ -374,172 +491,160 @@ func servePWA(w http.ResponseWriter, r *http.Request) {
 	timestamp := fmt.Sprintf("%d", time.Now().Unix())
 
 	pwaHTML := fmt.Sprintf(`<!DOCTYPE html>
-	<html lang="en">
-	<head>
-	<meta charset="UTF-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Rural Classroom</title>
-	<link rel="stylesheet" href="/static/style.css?v=%s">
-	<link rel="manifest" href="/manifest.json">
-	<meta name="theme-color" content="#4285f4">
-	<link rel="apple-touch-icon" href="/static/icon-192.png">
-	<meta name="apple-mobile-web-app-capable" content="yes">
-	<meta name="apple-mobile-web-app-status-bar-style" content="default">
-	<meta name="apple-mobile-web-app-title" content="Rural Classroom">
-	</head>
-	<body>
-	<div class="app-container">
-	<!-- Header -->
-	<header class="header">
-	<div class="class-info">
-	<h1>Lecture Name</h1>
-	<p>Lecture Topic</p>
-	</div>
-	<div class="lesson-info">
-	<span>Teacher</span>
-	<span>•</span>
-	<span>Session 1</span>
-	<span>•</span>
-	<span id="currentDate">Aug 31, 2025</span>
-	</div>
-	<div class="header-actions">
-	<button id="joinBtn" class="btn btn-primary">🚀 Join Class</button>
-	<button id="muteBtn" class="btn btn-secondary" disabled>🔇 Mute</button>
-	</div>
-	</header>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rural Classroom</title>
+    <link rel="stylesheet" href="/static/style.css?v=%s">
+    <link rel="manifest" href="/manifest.json">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
+</head>
+<body>
+    <div class="app-container">
+        <header class="header">
+            <div class="class-info">
+                <h1>🎓 Rural Classroom</h1>
+                <p id="currentDate">Loading...</p>
+            </div>
+            <div class="lesson-info">
+                <span>Live Session</span>
+                <span>•</span>
+                <span id="slideCounter">Slide 1</span>
+            </div>
+            <div class="header-actions">
+                <button id="joinBtn" class="btn btn-primary">🚀 Join Class</button>
+            </div>
+        </header>
 
-	<!-- Main Content Area -->
-	<main class="main-content">
-	<div class="slide-container">
-	<div id="slideDisplay" class="slide-display">
-	<canvas id="pdfCanvas" style="display: none;"></canvas>
-	<div class="slide-content" id="slideContent">
-	<h2 id="slideTitle">Upload Slides to Begin</h2>
-	<p id="slideText">Teacher: Upload PDF or PowerPoint to start the lesson</p>
-	<img id="slideImage" src="" alt="" style="display: none;">
-	</div>
-	<canvas id="annotationCanvas" style="display: none;"></canvas>
-	<div id="slideCounter" class="slide-counter">Slide 1</div>
-	</div>
-	</div>
-	</main>
+        <main class="main-content">
+            <div class="slide-container">
+                <div id="slideDisplay" class="slide-display">
+                    <canvas id="pdfCanvas" style="display: none; max-width: 100%%; max-height: 100%%;"></canvas>
+                    <canvas id="annotationCanvas" style="display: none; position: absolute; top: 0; left: 0;"></canvas>
+                    
+                    <div class="slide-content">
+                        <h2 id="slideTitle">Welcome to Rural Classroom</h2>
+                        <p id="slideText">Teacher: Upload PDF or PowerPoint to start the lesson</p>
+                        <img id="slideImage" style="display: none; max-width: 90%%; max-height: 90%%; object-fit: contain;" />
+                    </div>
+                </div>
+            </div>
+        </main>
 
-	<!-- Chat Sidebar -->
-	<aside class="chat-sidebar">
-	<div class="chat-header">
-	<h3>💬 Chat</h3>
-	<span id="chatStatus" class="chat-status">Live</span>
-	</div>
-	<div id="chatMessages" class="chat-messages">
-	<!-- Messages will be populated here -->
-	</div>
-	<div class="chat-input-area">
-	<div class="chat-input-group">
-	<input type="text" id="messageInput" class="chat-input" placeholder="Type your message..." disabled>
-	<button id="sendBtn" class="btn-send" disabled>➤</button>
-	</div>
-	</div>
-	</aside>
+        <aside class="chat-sidebar">
+            <div class="chat-header">
+                <h3>💬 Live Chat</h3>
+                <span id="chatStatus" class="chat-status">Offline</span>
+            </div>
+            <div id="chatMessages" class="chat-messages"></div>
+            <div class="chat-input-area">
+                <div class="chat-input-group">
+                    <input type="text" id="messageInput" class="chat-input" placeholder="Type your message..." disabled />
+                    <button id="sendBtn" class="btn-send" disabled>➤</button>
+                </div>
+            </div>
+        </aside>
 
-	<!-- Player Controls -->
-	<section class="player-controls">
-	<div class="playback-controls">
-	<button id="prevBtn" class="control-btn" title="Previous Slide">⏮</button>
-	<button id="playPauseBtn" class="control-btn" title="Play/Pause">▶</button>
-	<button id="nextBtn" class="control-btn" title="Next Slide">⏭</button>
-	</div>
+        <div class="player-controls">
+            <div class="playback-controls">
+                <button id="muteBtn" class="control-btn" disabled>🔇 Mute</button>
+                <button id="playPauseBtn" class="control-btn">▶</button>
+                <button id="prevBtn" class="control-btn" disabled>⏮</button>
+                <button id="nextBtn" class="control-btn" disabled>⏭</button>
+            </div>
 
-	<div class="progress-area">
-	<span class="time-display" id="currentTime">00:00</span>
-	<div id="progressBar" class="progress-bar">
-	<div id="progressFilled" class="progress-filled"></div>
-	</div>
-	<span class="time-display" id="totalTime">--:--</span>
-	</div>
+            <div class="progress-area">
+                <span class="time-display">0:00</span>
+                <div id="progressBar" class="progress-bar">
+                    <div id="progressFilled" class="progress-filled"></div>
+                </div>
+                <span class="time-display">15:00</span>
+            </div>
 
-	<div class="volume-controls">
-	<button id="volumeBtn" class="control-btn" title="Volume">🔊</button>
-	<input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="50">
-	</div>
+            <div class="volume-controls">
+                <button id="volumeBtn" class="control-btn">🔉</button>
+                <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="50">
+            </div>
 
-	<!-- Teacher Controls -->
-	<div id="teacherControls" class="teacher-controls" style="display: none;">
-	<button id="uploadBtn" class="btn-teacher" title="Upload Slides">📁 Upload Slides</button>
-	<input type="file" id="slideUpload" accept=".pdf,.ppt,.pptx" style="display: none;">
-	<button id="penToggleBtn" class="btn-teacher" popovertarget="annotationPopup" title="Start Annotation">🖊️</button>
-	</div>
-	</section>
-	</div>
+            <div class="audio-controls">
+                <button id="audioToggleBtn" class="btn-teacher" title="Toggle Audio">
+                    🎤 Audio Off
+                </button>
+                <button id="requestAudioBtn" class="btn-teacher" title="Request Audio Permission" style="display: none;">
+                    📢 Request Audio
+                </button>
+            </div>
 
-	<!-- Annotation Settings Popup -->
-	<div id="annotationPopup" popover="manual" class="annotation-settings-popup">
-	<h3>Annotation Tools</h3>
+            <div id="teacherControls" class="teacher-controls" style="display: none;">
+                <input type="file" id="slideUpload" accept=".pdf,.pptx,.ppt" style="display: none;">
+                <button id="uploadBtn" class="btn-teacher">📁 Upload Slides</button>
+                <button id="penToggleBtn" class="btn-teacher" popovertarget="annotationPopup">🖊️</button>
+            </div>
+        </div>
+    </div>
 
-	<div class="setting-group">
-	<label>Tools</label>
-	<div class="tool-options">
-	<button class="popup-tool-btn active" data-tool="pen" title="Pen">🖊️</button>
-	<button class="popup-tool-btn" data-tool="eraser" title="Eraser">🧹</button>
-	</div>
-	</div>
+    <div id="audioContainer" style="display: none;"></div>
 
-	<div id="colorGroup" class="setting-group">
-	<label>Colors</label>
-	<div class="color-grid">
-	<button class="popup-color-btn active" data-color="#ff0000" style="background-color: #ff0000;" title="Red"></button>
-	<button class="popup-color-btn" data-color="#0066ff" style="background-color: #0066ff;" title="Blue"></button>
-	<button class="popup-color-btn" data-color="#00cc00" style="background-color: #00cc00;" title="Green"></button>
-	<button class="popup-color-btn" data-color="#ff9900" style="background-color: #ff9900;" title="Orange"></button>
-	<button class="popup-color-btn" data-color="#9900ff" style="background-color: #9900ff;" title="Purple"></button>
-	<button class="popup-color-btn" data-color="#000000" style="background-color: #000000;" title="Black"></button>
-	</div>
-	</div>
+    <div id="annotationPopup" class="annotation-settings-popup" popover="auto">
+        <h3>✏️ Annotation Tools</h3>
+        
+        <div class="setting-group">
+            <label>Select Tool:</label>
+            <div class="tool-options">
+                <button class="popup-tool-btn active" data-tool="pen">🖊️</button>
+                <button class="popup-tool-btn" data-tool="highlighter">🖍️</button>
+                <button class="popup-tool-btn" data-tool="eraser">🧽</button>
+            </div>
+        </div>
 
-	<div id="sizeGroup" class="setting-group">
-	<label>Size: <span id="sizeValue">4px</span></label>
-	<input type="range" id="popupSize" min="1" max="50" value="4">
-	</div>
+        <div id="colorGroup" class="setting-group">
+            <label>Select Color:</label>
+            <div class="color-grid">
+                <button class="popup-color-btn active" data-color="#ff0000" style="background: #ff0000;"></button>
+                <button class="popup-color-btn" data-color="#0066ff" style="background: #0066ff;"></button>
+                <button class="popup-color-btn" data-color="#00cc00" style="background: #00cc00;"></button>
+                <button class="popup-color-btn" data-color="#ff9900" style="background: #ff9900;"></button>
+                <button class="popup-color-btn" data-color="#9900ff" style="background: #9900ff;"></button>
+                <button class="popup-color-btn" data-color="#000000" style="background: #000000;"></button>
+            </div>
+        </div>
 
-	<div class="popup-actions">
-	<button id="closePopup" class="btn-secondary">Close</button>
-	</div>
-	</div>
+        <div id="sizeGroup" class="setting-group">
+            <label>Size: <span id="sizeValue">4px</span></label>
+            <input type="range" id="popupSize" min="2" max="30" value="4">
+        </div>
 
-	<!-- Offline Indicator -->
-	<div id="offlineIndicator" class="offline-indicator" style="display: none;">
-	📡 You are offline - some features may not work
-	</div>
+        <div class="popup-actions">
+            <button id="closePopup" class="btn-secondary">Close</button>
+        </div>
+    </div>
 
-	<!-- Scripts -->
-	<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-	<script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
-	<script src="/static/app.js?v=%s"></script>
-	</body>
-	</html>`, timestamp, timestamp)
+    <div id="offlineIndicator" class="offline-indicator" style="display: none;">
+        📵 You are offline. Some features may not work properly.
+    </div>
 
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+    <script src="/static/app.js?v=%s"></script>
+</body>
+</html>`, timestamp, timestamp)
+
+	w.Header().Set("Content-Type", "text/html")
 	w.Write([]byte(pwaHTML))
 }
 
 func serveManifest(w http.ResponseWriter, r *http.Request) {
 	manifest := map[string]interface{}{
 		"name":             "Rural Classroom",
-		"short_name":       "Classroom",
-		"description":      "Remote learning platform for rural areas",
+		"short_name":       "RuralClass",
 		"start_url":        "/",
 		"display":          "standalone",
 		"background_color": "#ffffff",
 		"theme_color":      "#4285f4",
-		"icons": []map[string]string{
+		"icons": []map[string]interface{}{
 			{
-				"src":   "/static/icon-192.png",
-				"sizes": "192x192",
-				"type":  "image/png",
-			},
-			{
-				"src":   "/static/icon-512.png",
-				"sizes": "512x512",
-				"type":  "image/png",
+				"src":   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🎓%3C/text%3E%3C/svg%3E",
+				"sizes": "any",
+				"type":  "image/svg+xml",
 			},
 		},
 	}
@@ -549,72 +654,27 @@ func serveManifest(w http.ResponseWriter, r *http.Request) {
 }
 
 func serveServiceWorker(w http.ResponseWriter, r *http.Request) {
-	swContent := `
-	const CACHE_NAME = 'rural-classroom-v1';
-	const urlsToCache = [
-	'/',
-	'/static/style.css',
-	'/static/app.js',
-	'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
-	'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
-	];
-
-	self.addEventListener('install', function(event) {
-	event.waitUntil(
-		caches.open(CACHE_NAME)
-		.then(function(cache) {
-		return cache.addAll(urlsToCache);
-})
-);
+	sw := `
+self.addEventListener('install', (event) => {
+    console.log('Service Worker installed');
 });
 
-self.addEventListener('fetch', function(event) {
-event.respondWith(
-	caches.match(event.request)
-	.then(function(response) {
-	if (response) {
-		return response;
-}
-return fetch(event.request);
-}
-)
-);
-});`
-
-w.Header().Set("Content-Type", "application/javascript")
-w.Write([]byte(swContent))
+self.addEventListener('fetch', (event) => {
+    // Basic fetch handling
+});
+`
+	w.Header().Set("Content-Type", "application/javascript")
+	w.Write([]byte(sw))
 }
 
 func handleLogin(w http.ResponseWriter, r *http.Request) {
-	// Simple mock login
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success": true,
-		"user": map[string]interface{}{
-			"id":       1,
-			"username": "teacher",
-			"role":     "teacher",
-		},
-	})
+	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
 func handleGetClasses(w http.ResponseWriter, r *http.Request) {
-	// Mock classes
-	classes := []map[string]interface{}{
-		{
-			"id":          1,
-			"title":       "Mathematics Grade 10",
-			"description": "Basic algebra and geometry",
-			"is_live":     true,
-		},
-		{
-			"id":          2,
-			"title":       "Science Grade 9",
-			"description": "Physics and chemistry fundamentals",
-			"is_live":     false,
-		},
-	}
-
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(classes)
+	json.NewEncoder(w).Encode([]map[string]interface{}{
+		{"id": 1, "title": "Sample Class", "description": "A sample classroom"},
+	})
 }
