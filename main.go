@@ -1,6 +1,9 @@
+// main.go
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,15 +18,17 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/gorilla/mux"
 	"github.com/gorilla/websocket"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
-// Database Models (keeping existing ones)
+// Database Models
 type User struct {
-	ID       uint   `json:"id" gorm:"primarykey"`
-	Username string `json:"username" gorm:"unique"`
-	Role     string `json:"role"`
-	Email    string `json:"email"`
+	ID           uint   `json:"id" gorm:"primarykey"`
+	Username     string `json:"username" gorm:"unique"`
+	Role         string `json:"role"`
+	Email        string `json:"email"`
+	PasswordHash string `json:"-"`
 }
 
 type Class struct {
@@ -47,14 +52,14 @@ type Recording struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// ✅ MODIFIED: Updated Peer struct for teacher broadcasting
+// WebSocket types (unchanged)
 type Peer struct {
 	ID                  string
 	Conn                *websocket.Conn
 	IsTeacher           bool
 	UserID              uint
-	TeacherBroadcasting bool // Teacher's broadcasting status
-	StudentMicEnabled   bool // Student's mic status
+	TeacherBroadcasting bool
+	StudentMicEnabled   bool
 }
 
 type Room struct {
@@ -81,18 +86,165 @@ type SlideEvent struct {
 	Action    string    `json:"action"`
 }
 
-// Global variables
+// Globals
 var (
 	db       *gorm.DB
 	rooms    = make(map[string]*Room)
 	roomsMu  sync.RWMutex
-	upgrader = websocket.Upgrader{
-		CheckOrigin: func(r *http.Request) bool {
-			return true
-		},
-	}
+	upgrader = websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
+
+	// demo session storage (in-memory)
+	sessions   = make(map[string]*Session)
+	sessionsMu sync.RWMutex
 )
 
+// sessions
+type Session struct {
+	ID        string
+	UserID    uint
+	ExpiresAt time.Time
+}
+
+const sessionCookie = "session_id"
+
+// helpers
+func genSessionID() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func createSession(w http.ResponseWriter, userID uint) {
+	id := genSessionID()
+	sessionsMu.Lock()
+	sessions[id] = &Session{ID: id, UserID: userID, ExpiresAt: time.Now().Add(24 * time.Hour)}
+	sessionsMu.Unlock()
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    id,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		// Secure: true, // enable under HTTPS
+	})
+}
+
+func destroySession(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookie); err == nil && c != nil {
+		sessionsMu.Lock()
+		delete(sessions, c.Value)
+		sessionsMu.Unlock()
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		MaxAge:   -1,
+	})
+}
+
+func currentUser(r *http.Request) (*User, error) {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil || c.Value == "" {
+		return nil, fmt.Errorf("no session")
+	}
+	sessionsMu.RLock()
+	s, ok := sessions[c.Value]
+	sessionsMu.RUnlock()
+	if !ok || time.Now().After(s.ExpiresAt) {
+		return nil, fmt.Errorf("invalid session")
+	}
+	var u User
+	if err := db.First(&u, s.UserID).Error; err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+func authRequired(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := currentUser(r); err != nil {
+			http.Redirect(w, r, "/login", http.StatusFound)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// seed users
+func seedUsers() {
+	ensureUser("teacher", "teacher@example.com", "teacher", "teach123")
+	for i := 1; i <= 5; i++ {
+		username := fmt.Sprintf("student%d", i)
+		ensureUser(username, fmt.Sprintf("%s@example.com", username), "student", "123456")
+	}
+}
+
+func ensureUser(username, email, role, rawPassword string) {
+	hash, _ := bcrypt.GenerateFromPassword([]byte(rawPassword), bcrypt.DefaultCost)
+
+	var u User
+	// Search by Username; if not found, create with the Attrs
+	if err := db.
+		Where(&User{Username: username}).                                  // search condition
+		Attrs(User{Email: email, Role: role, PasswordHash: string(hash)}). // values if create
+		FirstOrCreate(&u).Error; err != nil {
+		log.Printf("seed user error for %s: %v", username, err)
+	}
+}
+
+// auth API
+func handleLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	var body struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "bad payload", http.StatusBadRequest)
+		return
+	}
+	var u User
+	if err := db.Where("username = ?", body.Username).First(&u).Error; err != nil {
+		http.Error(w, "invalid credentials", http.StatusUnauthorized)
+		return
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(body.Password)); err != nil {
+		http.Error(w, "invalid credentials", http.StatusUnauthorized)
+		return
+	}
+	createSession(w, u.ID)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":    true,
+		"user":  map[string]any{"id": u.ID, "username": u.Username, "role": u.Role, "email": u.Email},
+		"route": "/dashboard",
+	})
+}
+
+func handleLogout(w http.ResponseWriter, r *http.Request) {
+	destroySession(w, r)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+}
+
+func handleMe(w http.ResponseWriter, r *http.Request) {
+	u, err := currentUser(r)
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"id": u.ID, "username": u.Username, "role": u.Role, "email": u.Email,
+	})
+}
+
+// existing classroom broadcast helpers
 func broadcastToRoom(room *Room, msg Message) {
 	room.mu.RLock()
 	defer room.mu.RUnlock()
@@ -103,7 +255,6 @@ func broadcastToRoom(room *Room, msg Message) {
 	}
 }
 
-// ✅ MODIFIED: Updated peer list broadcasting for teacher broadcasting model
 func broadcastPeerList(room *Room) {
 	room.mu.RLock()
 	peerList := make([]map[string]interface{}, 0)
@@ -116,41 +267,30 @@ func broadcastPeerList(room *Room) {
 		})
 	}
 	room.mu.RUnlock()
-
 	broadcastMessage := Message{
-		Type: "peer-list",
-		Role: "system",
-		Data: map[string]interface{}{
-			"peers": peerList,
-		},
+		Type: "peer-list", Role: "system",
+		Data:      map[string]interface{}{"peers": peerList},
 		Timestamp: time.Now(),
 	}
 	broadcastToRoom(room, broadcastMessage)
 	log.Printf("📋 Broadcasting peer list with %d peers", len(peerList))
 }
 
-// ✅ NEW: Handle teacher audio broadcasting toggle
 func handleTeacherAudioToggle(room *Room, peer *Peer, data interface{}) {
 	if !peer.IsTeacher {
 		log.Printf("❌ Non-teacher tried to toggle broadcasting: %s", peer.ID)
 		return
 	}
-
 	audioData := data.(map[string]interface{})
 	peer.TeacherBroadcasting = audioData["enabled"].(bool)
-
-	// Broadcast teacher's broadcasting status to all students
 	broadcastMessage := Message{
-		Type: "teacher-broadcast-status",
-		Role: "system",
+		Type: "teacher-broadcast-status", Role: "system",
 		Data: map[string]interface{}{
 			"teacherPeerId": peer.ID,
 			"isEnabled":     peer.TeacherBroadcasting,
 		},
 		Timestamp: time.Now(),
 	}
-
-	// Send to all students in the room
 	room.mu.RLock()
 	for _, otherPeer := range room.Peers {
 		if !otherPeer.IsTeacher {
@@ -160,44 +300,22 @@ func handleTeacherAudioToggle(room *Room, peer *Peer, data interface{}) {
 		}
 	}
 	room.mu.RUnlock()
-
-	status := "stopped"
-	if peer.TeacherBroadcasting {
-		status = "started"
-	}
-	log.Printf("📢 Teacher %s %s broadcasting", peer.ID, status)
-
-	// Update peer list to reflect teacher's broadcasting status
 	broadcastPeerList(room)
 }
 
-// ✅ NEW: Handle student microphone toggle
 func handleStudentMicToggle(room *Room, peer *Peer, data interface{}) {
 	if peer.IsTeacher {
 		log.Printf("❌ Teacher tried to use student mic toggle: %s", peer.ID)
 		return
 	}
-
 	audioData := data.(map[string]interface{})
 	peer.StudentMicEnabled = audioData["enabled"].(bool)
-
-	status := "disabled"
-	if peer.StudentMicEnabled {
-		status = "enabled"
-	}
-	log.Printf("🎤 Student %s mic %s", peer.ID, status)
-
-	// Update peer list to reflect student's mic status
 	broadcastPeerList(room)
 }
 
-// Keep existing WebRTC signaling handlers with minor updates
 func handleWebRTCOffer(room *Room, fromPeer *Peer, data interface{}) {
 	offerData := data.(map[string]interface{})
 	targetPeerID := offerData["targetPeer"].(string)
-
-	log.Printf("📞 Processing offer from %s to %s", fromPeer.ID, targetPeerID)
-
 	room.mu.RLock()
 	if targetPeer, exists := room.Peers[targetPeerID]; exists {
 		broadcastMessage := Message{
@@ -211,7 +329,6 @@ func handleWebRTCOffer(room *Room, fromPeer *Peer, data interface{}) {
 			Timestamp: time.Now(),
 		}
 		targetPeer.Conn.WriteJSON(broadcastMessage)
-		log.Printf("✅ WebRTC offer sent from %s to %s", fromPeer.ID, targetPeerID)
 	} else {
 		log.Printf("❌ Target peer %s not found", targetPeerID)
 	}
@@ -221,9 +338,6 @@ func handleWebRTCOffer(room *Room, fromPeer *Peer, data interface{}) {
 func handleWebRTCAnswer(room *Room, fromPeer *Peer, data interface{}) {
 	answerData := data.(map[string]interface{})
 	targetPeerID := answerData["targetPeer"].(string)
-
-	log.Printf("📞 Processing answer from %s to %s", fromPeer.ID, targetPeerID)
-
 	room.mu.RLock()
 	if targetPeer, exists := room.Peers[targetPeerID]; exists {
 		broadcastMessage := Message{
@@ -237,7 +351,6 @@ func handleWebRTCAnswer(room *Room, fromPeer *Peer, data interface{}) {
 			Timestamp: time.Now(),
 		}
 		targetPeer.Conn.WriteJSON(broadcastMessage)
-		log.Printf("✅ WebRTC answer sent from %s to %s", fromPeer.ID, targetPeerID)
 	} else {
 		log.Printf("❌ Target peer %s not found", targetPeerID)
 	}
@@ -247,12 +360,7 @@ func handleWebRTCAnswer(room *Room, fromPeer *Peer, data interface{}) {
 func handleWebRTCIceCandidate(room *Room, fromPeer *Peer, data interface{}) {
 	candidateData := data.(map[string]interface{})
 	targetPeerID := candidateData["targetPeer"].(string)
-
-	// Add fromPeer to ICE candidate data
 	candidateData["fromPeer"] = fromPeer.ID
-
-	log.Printf("🧊 Processing ICE candidate from %s to %s", fromPeer.ID, targetPeerID)
-
 	room.mu.RLock()
 	if targetPeer, exists := room.Peers[targetPeerID]; exists {
 		broadcastMessage := Message{
@@ -262,21 +370,19 @@ func handleWebRTCIceCandidate(room *Room, fromPeer *Peer, data interface{}) {
 			Timestamp: time.Now(),
 		}
 		targetPeer.Conn.WriteJSON(broadcastMessage)
-		log.Printf("✅ ICE candidate sent from %s to %s", fromPeer.ID, targetPeerID)
 	} else {
 		log.Printf("❌ Target peer %s not found for ICE candidate", targetPeerID)
 	}
 	room.mu.RUnlock()
 }
 
-// Keep existing slide upload handler
+// Slide upload (unchanged)
 func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
-	err := r.ParseMultipartForm(50 << 20) // 50 MB max
+	err := r.ParseMultipartForm(50 << 20)
 	if err != nil {
 		http.Error(w, "File too large", http.StatusBadRequest)
 		return
 	}
-
 	file, handler, err := r.FormFile("slides")
 	if err != nil {
 		http.Error(w, "No file uploaded", http.StatusBadRequest)
@@ -286,10 +392,8 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 
 	classID := r.FormValue("classId")
 	fileExt := strings.ToLower(filepath.Ext(handler.Filename))
-
 	uploadDir := filepath.Join("static", "uploads", classID)
-	os.MkdirAll(uploadDir, 0755)
-
+	_ = os.MkdirAll(uploadDir, 0755)
 	filename := fmt.Sprintf("%d_%s", time.Now().Unix(), handler.Filename)
 	filePath := filepath.Join(uploadDir, filename)
 
@@ -299,17 +403,15 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer dst.Close()
-
-	io.Copy(dst, file)
+	_, _ = io.Copy(dst, file)
 
 	fileURL := fmt.Sprintf("/static/uploads/%s/%s", classID, filename)
-
 	roomID := "main-classroom"
+
 	roomsMu.RLock()
 	if room, exists := rooms[roomID]; exists {
 		broadcastMessage := Message{
-			Type: "slides-loaded",
-			Role: "system",
+			Type: "slides-loaded", Role: "system",
 			Data: map[string]interface{}{
 				"fileName": handler.Filename,
 				"fileURL":  fileURL,
@@ -317,15 +419,16 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 			},
 			Timestamp: time.Now(),
 		}
-
+		room.mu.RLock()
 		for _, peer := range room.Peers {
 			peer.Conn.WriteJSON(broadcastMessage)
 		}
+		room.mu.RUnlock()
 	}
 	roomsMu.RUnlock()
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]any{
 		"success":  true,
 		"fileName": handler.Filename,
 		"fileURL":  fileURL,
@@ -333,8 +436,13 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ✅ UPDATED: WebSocket handler with teacher broadcasting support
+// WebSocket handler with auth enforcement
 func handleWebSocket(w http.ResponseWriter, r *http.Request) {
+	u, err := currentUser(r)
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	vars := mux.Vars(r)
 	roomID := vars["roomId"]
 
@@ -345,18 +453,16 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close()
 
-	// Fix IPv6 issue: Extract IP and force IPv4 format
 	remoteAddr := conn.RemoteAddr().String()
 	if strings.Contains(remoteAddr, "[::1]") {
 		remoteAddr = strings.Replace(remoteAddr, "[::1]", "127.0.0.1", 1)
 	}
-
 	peerID := remoteAddr
-	log.Printf("🆔 Using peer ID: %s (converted from %s)", peerID, conn.RemoteAddr().String())
-
 	peer := &Peer{
 		ID:                  peerID,
 		Conn:                conn,
+		IsTeacher:           u.Role == "teacher",
+		UserID:              u.ID,
 		TeacherBroadcasting: false,
 		StudentMicEnabled:   false,
 	}
@@ -368,7 +474,7 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			ID:             roomID,
 			Peers:          make(map[string]*Peer),
 			CurrentSlide:   1,
-			SlideImages:    make([]string, 0),
+			SlideImages:    []string{},
 			AnnotationData: make(map[int]string),
 		}
 		rooms[roomID] = room
@@ -376,66 +482,48 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	room.Peers[peerID] = peer
 	roomsMu.Unlock()
 
-	log.Printf("👤 Peer %s connected to room %s", peerID, roomID)
+	log.Printf("👤 Peer %s connected to room %s as %s", peerID, roomID, u.Role)
 
 	for {
 		var msg Message
-		err := conn.ReadJSON(&msg)
-		if err != nil {
+		if err := conn.ReadJSON(&msg); err != nil {
 			log.Printf("Read error: %v", err)
 			break
 		}
-
 		msg.Timestamp = time.Now()
 
 		switch msg.Type {
 		case "join":
-			data := msg.Data.(map[string]interface{})
-			if role, ok := data["role"].(string); ok && role == "teacher" {
+			if peer.IsTeacher {
 				room.mu.Lock()
 				room.TeacherPeer = peer
-				peer.IsTeacher = true
 				room.mu.Unlock()
-				log.Printf("✅ Teacher joined room %s with ID %s", roomID, peerID)
 			} else {
-				log.Printf("✅ Student joined room %s with ID %s", roomID, peerID)
-
-				// ✅ NEW: Auto-notify student if teacher is already broadcasting
 				room.mu.RLock()
 				if room.TeacherPeer != nil && room.TeacherPeer.TeacherBroadcasting {
-					// Send teacher broadcast status to new student
 					teacherBroadcastMsg := Message{
-						Type: "teacher-broadcast-status",
-						Role: "system",
-						Data: map[string]interface{}{
-							"teacherPeerId": room.TeacherPeer.ID,
-							"isEnabled":     true,
-						},
+						Type: "teacher-broadcast-status", Role: "system",
+						Data:      map[string]any{"teacherPeerId": room.TeacherPeer.ID, "isEnabled": true},
 						Timestamp: time.Now(),
 					}
-					peer.Conn.WriteJSON(teacherBroadcastMsg)
+					_ = peer.Conn.WriteJSON(teacherBroadcastMsg)
 				}
 				room.mu.RUnlock()
 			}
 			broadcastPeerList(room)
 
 		case "chat":
-			log.Printf("💬 Chat from %s (%s): %v", peerID, msg.Role, msg.Data)
 			broadcastMessage := Message{
-				Type: "chat",
-				Role: msg.Role,
+				Type: "chat", Role: msg.Role,
 				Data: map[string]interface{}{
 					"text": msg.Data.(map[string]interface{})["text"],
 					"role": msg.Role,
 				},
 				Timestamp: time.Now(),
 			}
-
 			room.mu.RLock()
 			for _, otherPeer := range room.Peers {
-				if err := otherPeer.Conn.WriteJSON(broadcastMessage); err != nil {
-					log.Printf("Error broadcasting chat: %v", err)
-				}
+				_ = otherPeer.Conn.WriteJSON(broadcastMessage)
 			}
 			room.mu.RUnlock()
 
@@ -443,11 +531,9 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			if peer.IsTeacher {
 				data := msg.Data.(map[string]interface{})
 				slideNum := int(data["slide"].(float64))
-
 				room.mu.Lock()
 				room.CurrentSlide = slideNum
 				room.mu.Unlock()
-
 				broadcastToRoom(room, msg)
 			}
 
@@ -456,102 +542,77 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 				data := msg.Data.(map[string]interface{})
 				slideNum := int(data["slideNum"].(float64))
 				annotationData := data["annotation"].(string)
-
 				room.mu.Lock()
 				if room.AnnotationData == nil {
 					room.AnnotationData = make(map[int]string)
 				}
 				room.AnnotationData[slideNum] = annotationData
 				room.mu.Unlock()
-
-				log.Printf("📝 Saved annotation for slide %d", slideNum)
-
 				broadcastMessage := Message{
-					Type: "annotation",
-					Role: "teacher",
-					Data: map[string]interface{}{
-						"slideNum":   slideNum,
-						"annotation": annotationData,
-					},
+					Type: "annotation", Role: "teacher",
+					Data:      map[string]interface{}{"slideNum": slideNum, "annotation": annotationData},
 					Timestamp: time.Now(),
 				}
-
 				room.mu.RLock()
 				for _, otherPeer := range room.Peers {
-					if err := otherPeer.Conn.WriteJSON(broadcastMessage); err != nil {
-						log.Printf("Error broadcasting annotation: %v", err)
-					}
+					_ = otherPeer.Conn.WriteJSON(broadcastMessage)
 				}
 				room.mu.RUnlock()
 			}
 
-		// ✅ NEW: Teacher and student audio toggle handlers
 		case "teacher-audio-toggle":
 			handleTeacherAudioToggle(room, peer, msg.Data)
 		case "student-mic-toggle":
 			handleStudentMicToggle(room, peer, msg.Data)
-
-		// WebRTC Audio Chat Cases
 		case "webrtc-offer":
 			handleWebRTCOffer(room, peer, msg.Data)
 		case "webrtc-answer":
 			handleWebRTCAnswer(room, peer, msg.Data)
 		case "webrtc-ice-candidate":
 			handleWebRTCIceCandidate(room, peer, msg.Data)
-
 		default:
 			broadcastToRoom(room, msg)
 		}
 	}
 
-	// Cleanup when peer disconnects
+	// cleanup
 	roomsMu.Lock()
 	delete(room.Peers, peerID)
 	if room.TeacherPeer != nil && room.TeacherPeer.ID == peerID {
 		room.TeacherPeer = nil
-
-		// ✅ NEW: Notify all students that teacher left
 		teacherLeftMsg := Message{
-			Type: "teacher-broadcast-status",
-			Role: "system",
-			Data: map[string]interface{}{
-				"teacherPeerId": peerID,
-				"isEnabled":     false,
-			},
+			Type: "teacher-broadcast-status", Role: "system",
+			Data:      map[string]interface{}{"teacherPeerId": peerID, "isEnabled": false},
 			Timestamp: time.Now(),
 		}
-
 		for _, otherPeer := range room.Peers {
 			if !otherPeer.IsTeacher {
-				otherPeer.Conn.WriteJSON(teacherLeftMsg)
+				_ = otherPeer.Conn.WriteJSON(teacherLeftMsg)
 			}
 		}
 	}
 	roomsMu.Unlock()
-
 	log.Printf("👤 Peer %s disconnected from room %s", peerID, roomID)
 	broadcastPeerList(room)
 }
 
-// Keep all existing functions (CORS middleware, main, stub handlers)
+// CORS middleware
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		w.Header().Set("Access-Control-Allow-Credentials", "true")
-
 		if r.Method == "OPTIONS" {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-
 		next.ServeHTTP(w, r)
 	})
 }
 
 func main() {
-	fmt.Println("Classroom - Starting Server with Teacher Broadcasting...")
+	fmt.Println("Classroom - Starting Server with Auth & Teacher Broadcasting...")
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -559,217 +620,90 @@ func main() {
 	}
 
 	var err error
-
 	db, err = gorm.Open(sqlite.Open("classroom.db"), &gorm.Config{})
 	if err != nil {
 		log.Fatal("Failed to connect to database:", err)
 	}
+	_ = db.AutoMigrate(&User{}, &Class{}, &Recording{})
+	seedUsers()
 
-	db.AutoMigrate(&User{}, &Class{}, &Recording{})
-
-	// Create directories
-	os.MkdirAll("recordings", 0755)
-	os.MkdirAll("static/uploads", 0755)
-	os.MkdirAll("static", 0755)
+	_ = os.MkdirAll("recordings", 0755)
+	_ = os.MkdirAll("static/uploads", 0755)
+	_ = os.MkdirAll("static", 0755)
 
 	r := mux.NewRouter()
-
-	// Add CORS middleware for Railway
 	r.Use(corsMiddleware)
 
-	// PWA Routes
-	r.HandleFunc("/", servePWA).Methods("GET")
+	// Root: redirect to login or dashboard
+	r.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := currentUser(r); err != nil {
+			http.Redirect(w, r, "/login", http.StatusFound)
+			return
+		}
+		http.Redirect(w, r, "/dashboard", http.StatusFound)
+	}).Methods("GET")
+
+	// Pages
+	r.HandleFunc("/login", serveLogin).Methods("GET")
+	r.Handle("/dashboard", authRequired(http.HandlerFunc(serveDashboard))).Methods("GET")
+	r.Handle("/classroom", authRequired(http.HandlerFunc(servePWA))).Methods("GET")
+	r.HandleFunc("/test-pdf", serveTestPDF).Methods("GET")
+
+	// Service worker/manifest if you use them
 	r.HandleFunc("/manifest.json", serveManifest).Methods("GET")
 	r.HandleFunc("/sw.js", serveServiceWorker).Methods("GET")
 
-	// API Routes with OPTIONS support
+	// API
 	api := r.PathPrefix("/api").Subrouter()
 	api.HandleFunc("/auth/login", handleLogin).Methods("POST", "OPTIONS")
-	api.HandleFunc("/classes", handleGetClasses).Methods("GET", "OPTIONS")
-	api.HandleFunc("/slides/upload", handleSlideUpload).Methods("POST", "OPTIONS")
+	api.HandleFunc("/auth/logout", handleLogout).Methods("POST", "OPTIONS")
+	api.HandleFunc("/me", handleMe).Methods("GET", "OPTIONS")
+	api.Handle("/classes", authRequired(http.HandlerFunc(handleGetClasses))).Methods("GET", "OPTIONS")
+	api.Handle("/slides/upload", authRequired(http.HandlerFunc(handleSlideUpload))).Methods("POST", "OPTIONS")
 
-	// WebSocket route
+	// WebSocket
 	r.HandleFunc("/ws/{roomId}", handleWebSocket)
 
-	// Static file routes
+	// Static files
 	r.PathPrefix("/static/uploads/").Handler(http.StripPrefix("/static/uploads/", http.FileServer(http.Dir("static/uploads/"))))
 	r.PathPrefix("/static/").Handler(http.StripPrefix("/static/", http.FileServer(http.Dir("static/"))))
 
-	fmt.Printf("Classroom Server starting on port %s\n", port)
-	fmt.Printf("🌐 Ready for Railway deployment!\n")
-	fmt.Printf("📱 WebSocket support enabled\n")
-	fmt.Printf("📢 Teacher broadcasting mode enabled\n")
-	fmt.Printf("📺 PDF.js direct display - no conversion needed\n")
-
+	fmt.Printf("Server on :%s (login -> dashboard -> classroom)\n", port)
 	log.Fatal(http.ListenAndServe(":"+port, r))
 }
 
-// Keep all existing stub functions
+// Pages: login & dashboard
+func serveLogin(w http.ResponseWriter, r *http.Request) {
+	// If already logged in, go to dashboard
+	if _, err := currentUser(r); err == nil {
+		http.Redirect(w, r, "/dashboard", http.StatusFound)
+		return
+	}
+	http.ServeFile(w, r, "static/login.html")
+}
+
+func serveDashboard(w http.ResponseWriter, r *http.Request) {
+	if _, err := currentUser(r); err != nil {
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return
+	}
+	http.ServeFile(w, r, "static/dashboard.html")
+}
+
+// Classroom UI page (keep your existing HTML by placing it into static/index.html)
 func servePWA(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-	w.Header().Set("Pragma", "no-cache")
-	w.Header().Set("Expires", "0")
-
-	timestamp := fmt.Sprintf("%d", time.Now().Unix())
-
-	pwaHTML := fmt.Sprintf(`<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Rural Classroom</title>
-    <link rel="stylesheet" href="/static/style.css?v=%s">
-    <link rel="manifest" href="/manifest.json">
-    <meta name="theme-color" content="#4285f4">
-</head>
-<body>
-    <div class="app-container">
-        <div class="header">
-            <div class="class-info">
-                <h1>Classroom</h1>
-                <p>Lecture Topic</p>
-            </div>
-            <div class="lesson-info">
-                <span id="currentDate">Today</span>
-                <div class="status-indicator live">🟢 Live</div>
-            </div>
-            <div class="header-actions">
-                <button id="joinBtn" class="btn btn-primary">🚀 Join Class</button>
-            </div>
-        </div>
-
-        <div class="main-content">
-            <div class="slide-container">
-                <div id="slideDisplay" class="slide-display">
-                    <div class="slide-content">
-                        <h2>Welcome to Classroom</h2>
-                        <p>Teacher: Upload Lecture PDF to start the lesson</p>
-                    </div>
-                    <div id="slideCounter" class="slide-counter">Slide 1</div>
-                    
-                    <canvas id="pdfCanvas" style="display: none; max-width: 100%%; max-height: 100%%; object-fit: contain;"></canvas>
-                    <img id="slideImage" style="display: none; max-width: 100%%; max-height: 100%%; object-fit: contain;">
-                    <h3 id="slideTitle" style="display: none;"></h3>
-                    <p id="slideText" style="display: none;"></p>
-                    
-                    <canvas id="annotationCanvas" style="position: absolute; top: 0; left: 0; display: none; pointer-events: none;"></canvas>
-                </div>
-            </div>
-        </div>
-
-        <div class="chat-sidebar">
-            <div class="chat-header">
-                <h3>💬 Class Chat</h3>
-                <span id="chatStatus" class="chat-status">Offline</span>
-            </div>
-            <div id="chatMessages" class="chat-messages"></div>
-            <div class="chat-input-area">
-                <div class="chat-input-group">
-                    <input type="text" id="messageInput" class="chat-input" placeholder="Type your message..." disabled>
-                    <button id="sendBtn" class="btn-send" disabled>➤</button>
-                </div>
-            </div>
-        </div>
-
-        <div class="player-controls">
-            <div class="playback-controls">
-                <button id="muteBtn" class="control-btn" disabled>🔇 Mute</button>
-                <button id="playPauseBtn" class="control-btn">▶</button>
-                <button id="prevBtn" class="control-btn">⏮</button>
-                <button id="nextBtn" class="control-btn">⏭</button>
-            </div>
-
-            <div class="progress-area">
-                <span class="time-display">00:00</span>
-                <div id="progressBar" class="progress-bar">
-                    <div id="progressFilled" class="progress-filled"></div>
-                </div>
-                <span class="time-display">15:00</span>
-            </div>
-
-            <div class="volume-controls">
-                <button id="volumeBtn" class="control-btn">🔊</button>
-                <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="50">
-            </div>
-
-            <div class="audio-controls">
-                <button id="audioToggleBtn" class="control-btn">🎤 Audio Off</button>
-            </div>
-
-            <div id="teacherControls" class="teacher-controls" style="display: none;">
-                <button id="uploadBtn" class="btn-teacher">📁 Upload Slides</button>
-                <input type="file" id="slideUpload" accept=".pdf,.ppt,.pptx" style="display: none;">
-                <button id="penToggleBtn" class="btn-teacher" popovertarget="annotationPopup">🖊️</button>
-            </div>
-        </div>
-    </div>
-
-    <div id="offlineIndicator" class="offline-indicator" style="display: none;">
-        📡 You are offline - Some features may not work
-    </div>
-
-    <div id="annotationPopup" popover="auto" class="annotation-settings-popup">
-        <h3>🖊️ Annotation Tools</h3>
-        
-        <div class="setting-group">
-            <label>Tool</label>
-            <div class="tool-options">
-                <button class="popup-tool-btn active" data-tool="pen">🖊️</button>
-                <button class="popup-tool-btn" data-tool="eraser">🧽</button>
-            </div>
-        </div>
-
-        <div id="colorGroup" class="setting-group">
-            <label>Color</label>
-            <div class="color-grid">
-                <button class="popup-color-btn active" data-color="#ff0000" style="background: #ff0000;"></button>
-                <button class="popup-color-btn" data-color="#0066ff" style="background: #0066ff;"></button>
-                <button class="popup-color-btn" data-color="#00cc00" style="background: #00cc00;"></button>
-                <button class="popup-color-btn" data-color="#ff9900" style="background: #ff9900;"></button>
-                <button class="popup-color-btn" data-color="#9900ff" style="background: #9900ff;"></button>
-                <button class="popup-color-btn" data-color="#000000" style="background: #000000;"></button>
-            </div>
-        </div>
-
-        <div id="sizeGroup" class="setting-group">
-            <label>Size</label>
-            <input type="range" id="popupSize" min="1" max="20" value="4">
-            <span id="sizeValue">4px</span>
-        </div>
-
-        <div class="popup-actions">
-            <button id="closePopup" class="btn-secondary">Close</button>
-        </div>
-    </div>
-
-    <div id="audioContainer" style="display: none;"></div>
-
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-    <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
-    <script src="/static/app.js?v=%s"></script>
-</body>
-</html>`, timestamp, timestamp)
-
-	w.Header().Set("Content-Type", "text/html")
-	w.Write([]byte(pwaHTML))
+	http.ServeFile(w, r, "static/index.html")
 }
 
+// --- Stubs to keep build working (replace with your existing implementations) ---
 func serveManifest(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Write([]byte(`{"name": "Classroom", "short_name": "Classroom"}`))
+	http.ServeFile(w, r, "static/manifest.json")
 }
-
-func serveServiceWorker(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/javascript")
-	w.Write([]byte(`console.log('Service Worker loaded');`))
+func serveServiceWorker(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, "static/sw.js") }
+func serveTestPDF(w http.ResponseWriter, r *http.Request) {
+	http.ServeFile(w, r, "static/test-pdf.html")
 }
-
-func handleLogin(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Write([]byte(`{"success": true}`))
-}
-
 func handleGetClasses(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Write([]byte(`{"classes": []}`))
+	_ = json.NewEncoder(w).Encode([]any{})
 }

@@ -1,8 +1,16 @@
-// Rural Classroom - With WebRTC Teacher Broadcasting Support
+// app.js
+// Rural Classroom - With WebRTC Teacher Broadcasting Support (auth-integrated)
+// - Role is fetched from /api/me (session) instead of URL params
+// - All classroom features kept intact
+
 class RuralClassroom {
     constructor() {
-        const urlParams = new URLSearchParams(window.location.search);
-        this.userRole = urlParams.get('role') || 'student';
+        // Configure PDF.js worker
+        if (typeof pdfjsLib !== 'undefined') {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+        this.userRole = 'student';
+
 
         // Existing properties
         this.isPlaying = false;
@@ -16,10 +24,10 @@ class RuralClassroom {
         this.maxReconnectAttempts = 5;
         this.reconnectDelay = 1000;
         this.isFullscreen = false;
+
+        // Slides and annotation
         this.slideImages = [];
         this.isAnnotating = false;
-
-        // Annotation system
         this.annotationTool = 'pen';
         this.annotationColor = '#ff0000';
         this.brushSize = 3;
@@ -31,42 +39,37 @@ class RuralClassroom {
         this.isDrawing = false;
         this.pdfDoc = null;
 
-        // ✅ MODIFIED: Separate teacher broadcasting from student mic control
-        this.teacherBroadcasting = false;  // Teacher's broadcasting status
-        this.studentMicEnabled = false;    // Student's mic status
-        this.audioEnabled = false;         // Keep for compatibility
+        // Audio / WebRTC
+        this.teacherBroadcasting = false;  // teacher broadcasting status
+        this.studentMicEnabled = false;    // student mic-on status
+        this.audioEnabled = false;         // retained for compatibility
         this.localStream = null;
         this.peerId = null;
         this.peerConnections = new Map();
         this.remoteAudioElements = new Map();
         this.connectedPeers = new Set();
-        this.teacherPeerId = null;  // Track teacher's peer ID
+        this.teacherPeerId = null;
 
         this.rtcConfiguration = {
             iceServers: [
                 { urls: 'stun:stun.l.google.com:19302' },
-                {
-                    urls: 'turn:numb.viagenie.ca',
-                    username: 'webrtc@live.com',
-                    credential: 'muazkh'
-                }
+                { urls: 'turn:numb.viagenie.ca', username: 'webrtc@live.com', credential: 'muazkh' }
             ]
         };
 
+        // Initialize
         this.initializeApp();
     }
 
-    // ✅ Keep existing audio diagnostics
+    // --- Diagnostics ---
     async runAudioDiagnostics() {
         console.log('🔍 Running audio diagnostics...');
-
         try {
             const permission = await navigator.permissions.query({ name: 'microphone' });
             console.log('🎤 Microphone permission:', permission.state);
         } catch (e) {
             console.log('🎤 Permission query not supported');
         }
-
         try {
             const devices = await navigator.mediaDevices.enumerateDevices();
             const audioInputs = devices.filter(device => device.kind === 'audioinput');
@@ -74,14 +77,38 @@ class RuralClassroom {
         } catch (e) {
             console.error('🎤 Device enumeration failed:', e);
         }
-
         console.log('🔗 Current peer connections:');
         for (const [peerId, pc] of this.peerConnections) {
-            console.log(`  ${peerId}: ice=${pc.iceConnectionState}, connection=${pc.connectionState}`);
+            console.log(` ${peerId}: ice=${pc.iceConnectionState}, connection=${pc.connectionState}`);
+        }
+    }
+    async fetchUserRole() {
+        try {
+            const response = await fetch('/api/me', {
+                credentials: 'same-origin' // Include session cookie
+            });
+
+            if (response.ok) {
+                const user = await response.json();
+                this.userRole = user.role;
+                console.log('✅ User role from session:', this.userRole);
+            } else {
+                // If not authenticated, redirect to login
+                window.location.href = '/login';
+            }
+        } catch (error) {
+            console.error('❌ Failed to fetch user role:', error);
+            window.location.href = '/login';
         }
     }
 
-    initializeApp() {
+
+
+    // --- App lifecycle ---
+    async initializeApp() {
+
+        await this.fetchUserRole();
+
         this.setupCanvas();
         this.setupEventListeners();
         this.updateCurrentDate();
@@ -90,6 +117,7 @@ class RuralClassroom {
         this.setupAudioPermissionMonitoring();
         console.log('Classroom initialized with teacher broadcasting support');
     }
+
 
     setupCanvas() {
         this.canvas = document.getElementById('annotationCanvas');
@@ -107,44 +135,41 @@ class RuralClassroom {
 
         if (this.userRole === 'teacher') {
             document.getElementById('teacherControls').style.display = 'flex';
-
-            // ✅ MODIFIED: Update teacher audio button text
             const audioBtn = document.getElementById('audioToggleBtn');
             audioBtn.textContent = '📢 Start Broadcasting';
 
-            // Existing teacher listeners
-            document.getElementById('uploadBtn')?.addEventListener('click', () => {
-                document.getElementById('slideUpload').click();
-            });
 
+            // Upload slides controls
+            document.getElementById('uploadBtn')?.addEventListener('click', () => {
+                document.getElementById('slideUpload')?.click();
+            });
             document.getElementById('slideUpload')?.addEventListener('change', (e) => {
                 this.uploadSlides(e.target.files[0]);
             });
 
-            // ✅ Keep all annotation listeners unchanged
+
+
+            // Annotation tool controls
             document.getElementById('penToggleBtn')?.addEventListener('click', (e) => {
                 if (this.isAnnotating) {
                     this.stopAnnotationMode();
                     e.preventDefault();
                 }
             });
-
             document.querySelectorAll('.popup-tool-btn').forEach(btn => {
                 btn.addEventListener('click', (e) => {
-                    this.selectPopupTool(e.target);
-                    if (e.target.dataset.tool === 'eraser') {
+                    this.selectPopupTool(e.currentTarget);
+                    if (e.currentTarget.dataset.tool === 'eraser') {
                         this.startAnnotationMode();
                     }
                 });
             });
-
             document.querySelectorAll('.popup-color-btn').forEach(btn => {
                 btn.addEventListener('click', (e) => {
-                    this.selectPopupColor(e.target);
+                    this.selectPopupColor(e.currentTarget);
                     this.startAnnotationMode();
                 });
             });
-
             document.getElementById('popupSize')?.addEventListener('input', (e) => {
                 const newSize = Number(e.target.value);
                 if (this.annotationTool === 'eraser') {
@@ -153,22 +178,22 @@ class RuralClassroom {
                 } else {
                     this.brushSize = newSize;
                 }
-                document.getElementById('sizeValue').textContent = newSize + 'px';
+                const sizeValue = document.getElementById('sizeValue');
+                if (sizeValue) sizeValue.textContent = newSize + 'px';
             });
-
             document.getElementById('closePopup')?.addEventListener('click', () => {
                 document.getElementById('annotationPopup')?.hidePopover();
             });
 
-            // ✅ Keep existing request audio permissions (for backwards compatibility)
+            // Optional: request permissions (legacy)
             document.getElementById('requestAudioBtn')?.addEventListener('click', () => this.requestAudioPermissions());
         } else {
-            // ✅ MODIFIED: Update student audio button text
             const audioBtn = document.getElementById('audioToggleBtn');
-            audioBtn.textContent = '🎤 My Mic Off';
+            audioBtn.textContent = '🎤Mic Off';
         }
 
-        // ✅ MODIFIED: Different audio toggle behavior for teacher vs student
+
+        // Role-specific audio toggle
         document.getElementById('audioToggleBtn')?.addEventListener('click', () => {
             if (this.userRole === 'teacher') {
                 this.toggleTeacherBroadcast();
@@ -177,21 +202,20 @@ class RuralClassroom {
             }
         });
 
-        // ✅ Keep all existing event listeners unchanged
-        document.getElementById('joinBtn').addEventListener('click', () => this.joinClass());
-        document.getElementById('muteBtn').addEventListener('click', () => this.toggleMute());
-        document.getElementById('playPauseBtn').addEventListener('click', () => this.togglePlayPause());
-        document.getElementById('nextBtn').addEventListener('click', () => this.nextSlide());
-        document.getElementById('prevBtn').addEventListener('click', () => this.prevSlide());
-        document.getElementById('sendBtn').addEventListener('click', () => this.sendMessage());
-        document.getElementById('messageInput').addEventListener('keypress', (e) => {
+        // Common classroom controls
+        document.getElementById('joinBtn')?.addEventListener('click', () => this.joinClass());
+        document.getElementById('muteBtn')?.addEventListener('click', () => this.toggleMute());
+        document.getElementById('playPauseBtn')?.addEventListener('click', () => this.togglePlayPause());
+        document.getElementById('nextBtn')?.addEventListener('click', () => this.nextSlide());
+        document.getElementById('prevBtn')?.addEventListener('click', () => this.prevSlide());
+        document.getElementById('sendBtn')?.addEventListener('click', () => this.sendMessage());
+        document.getElementById('messageInput')?.addEventListener('keypress', (e) => {
             if (e.key === 'Enter') this.sendMessage();
         });
-        document.getElementById('volumeSlider').addEventListener('input', (e) => this.updateVolume(e.target.value));
-        document.getElementById('volumeBtn').addEventListener('click', () => this.toggleVolume());
-        document.getElementById('progressBar').addEventListener('click', (e) => this.seekTo(e));
-        document.getElementById('slideDisplay').addEventListener('dblclick', () => this.toggleFullscreen());
-
+        document.getElementById('volumeSlider')?.addEventListener('input', (e) => this.updateVolume(e.target.value));
+        document.getElementById('volumeBtn')?.addEventListener('click', () => this.toggleVolume());
+        document.getElementById('progressBar')?.addEventListener('click', (e) => this.seekTo(e));
+        document.getElementById('slideDisplay')?.addEventListener('dblclick', () => this.toggleFullscreen());
         window.addEventListener('online', () => this.handleOnline());
         window.addEventListener('offline', () => this.handleOffline());
         document.addEventListener('keydown', (e) => this.handleKeyboard(e));
@@ -199,20 +223,16 @@ class RuralClassroom {
         console.log('✅ Event listeners configured with teacher broadcasting support');
     }
 
-    // ✅ NEW: Teacher broadcasting toggle
+    // --- Teacher broadcasting ---
     async toggleTeacherBroadcast() {
         const audioBtn = document.getElementById('audioToggleBtn');
-
         if (!this.teacherBroadcasting) {
             try {
                 console.log('📢 Teacher starting audio broadcast...');
-
-                // Stop any existing stream first
                 if (this.localStream) {
                     this.localStream.getTracks().forEach(track => track.stop());
                     this.localStream = null;
                 }
-
                 this.localStream = await navigator.mediaDevices.getUserMedia({
                     audio: {
                         echoCancellation: true,
@@ -222,48 +242,49 @@ class RuralClassroom {
                         channelCount: 1
                     }
                 });
-
                 this.teacherBroadcasting = true;
-                this.audioEnabled = true; // Keep for compatibility
-                audioBtn.textContent = '📢 Broadcasting';
-                audioBtn.style.backgroundColor = '#4CAF50';
-                audioBtn.classList.add('active');
+                this.audioEnabled = true;
 
-                // Notify server that teacher is broadcasting
+                if (audioBtn) {
+                    audioBtn.textContent = '📢 Broadcasting';
+                    audioBtn.style.backgroundColor = '#4CAF50';
+                    audioBtn.classList.add('active');
+                }
+
                 this.sendWSMessage('teacher-audio-toggle', { enabled: true });
                 this.addChatMessage('System', '📢 Audio broadcast started - all students will receive your audio', 'system');
 
+                // When teacher starts broadcasting, connect to students with mic on (will be orchestrated on peer-list updates)
             } catch (error) {
                 console.error('❌ Failed to start teacher broadcast:', error);
-                audioBtn.textContent = '📢 Broadcast Failed';
-                audioBtn.style.backgroundColor = '#f44336';
+                if (audioBtn) {
+                    audioBtn.textContent = '📢 Broadcast Failed';
+                    audioBtn.style.backgroundColor = '#f44336';
+                }
                 this.addChatMessage('System', 'Failed to access microphone for broadcasting', 'error');
             }
         } else {
-            // Stop broadcasting
             this.stopTeacherBroadcast();
-            audioBtn.textContent = '📢 Start Broadcasting';
-            audioBtn.style.backgroundColor = '#666';
-            audioBtn.classList.remove('active');
+            if (audioBtn) {
+                audioBtn.textContent = '📢 Start Broadcasting';
+                audioBtn.style.backgroundColor = '#666';
+                audioBtn.classList.remove('active');
+            }
             this.sendWSMessage('teacher-audio-toggle', { enabled: false });
             this.addChatMessage('System', '📢 Audio broadcast stopped', 'system');
         }
     }
 
-    // ✅ NEW: Student microphone toggle
+    // --- Student microphone toggle ---
     async toggleStudentMic() {
         const audioBtn = document.getElementById('audioToggleBtn');
-
         if (!this.studentMicEnabled) {
             try {
                 console.log('🎤 Student enabling microphone...');
-
-                // Stop any existing stream first
                 if (this.localStream) {
                     this.localStream.getTracks().forEach(track => track.stop());
                     this.localStream = null;
                 }
-
                 this.localStream = await navigator.mediaDevices.getUserMedia({
                     audio: {
                         echoCancellation: true,
@@ -273,67 +294,62 @@ class RuralClassroom {
                         channelCount: 1
                     }
                 });
-
                 this.studentMicEnabled = true;
-                this.audioEnabled = true; // Keep for compatibility
-                audioBtn.textContent = '🎤 My Mic On';
-                audioBtn.style.backgroundColor = '#4CAF50';
-                audioBtn.classList.add('active');
+                this.audioEnabled = true;
 
-                // Notify server that student mic is on
+                if (audioBtn) {
+                    audioBtn.textContent = '🎤 My Mic On';
+                    audioBtn.style.backgroundColor = '#4CAF50';
+                    audioBtn.classList.add('active');
+                }
+
                 this.sendWSMessage('student-mic-toggle', { enabled: true });
                 this.addChatMessage('System', '🎤 Your microphone is now on', 'system');
 
-                // Connect to teacher if teacher is broadcasting
                 if (this.teacherPeerId) {
                     this.createPeerConnection(this.teacherPeerId, true);
                 }
-
             } catch (error) {
                 console.error('❌ Failed to enable student microphone:', error);
-                audioBtn.textContent = '🎤 Mic Failed';
-                audioBtn.style.backgroundColor = '#f44336';
+                if (audioBtn) {
+                    audioBtn.textContent = '🎤 Mic Failed';
+                    audioBtn.style.backgroundColor = '#f44336';
+                }
                 this.addChatMessage('System', 'Failed to access your microphone', 'error');
             }
         } else {
-            // Turn off mic (but keep receiving teacher audio)
             if (this.localStream) {
                 this.localStream.getTracks().forEach(track => track.stop());
                 this.localStream = null;
             }
-
             this.studentMicEnabled = false;
-            this.audioEnabled = false; // Keep for compatibility
-            audioBtn.textContent = '🎤 My Mic Off';
-            audioBtn.style.backgroundColor = '#666';
-            audioBtn.classList.remove('active');
+            this.audioEnabled = false;
+
+            if (audioBtn) {
+                audioBtn.textContent = '🎤 My Mic Off';
+                audioBtn.style.backgroundColor = '#666';
+                audioBtn.classList.remove('active');
+            }
             this.sendWSMessage('student-mic-toggle', { enabled: false });
             this.addChatMessage('System', '🎤 Your microphone is now off (you can still hear the teacher)', 'system');
         }
     }
 
-    // ✅ KEEP existing toggleAudio method for backwards compatibility
+    // Compatibility wrapper
     async toggleAudio() {
-        if (this.userRole === 'teacher') {
-            return this.toggleTeacherBroadcast();
-        } else {
-            return this.toggleStudentMic();
-        }
+        if (this.userRole === 'teacher') return this.toggleTeacherBroadcast();
+        return this.toggleStudentMic();
     }
 
-    // ✅ KEEP all existing audio retry methods
     async enableAudioWithRetry(maxAttempts = 3) {
         const audioBtn = document.getElementById('audioToggleBtn');
-
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
                 console.log(`🎤 Attempt ${attempt}/${maxAttempts}: Requesting microphone access...`);
-
                 if (this.localStream) {
                     this.localStream.getTracks().forEach(track => track.stop());
                     this.localStream = null;
                 }
-
                 this.localStream = await navigator.mediaDevices.getUserMedia({
                     audio: {
                         echoCancellation: true,
@@ -343,33 +359,28 @@ class RuralClassroom {
                         channelCount: 1
                     }
                 });
-
                 console.log(`✅ Attempt ${attempt}: Microphone access granted`);
-
                 if (this.userRole === 'teacher') {
                     this.teacherBroadcasting = true;
-                    audioBtn.textContent = '📢 Broadcasting';
+                    if (audioBtn) audioBtn.textContent = '📢 Broadcasting';
                     this.sendWSMessage('teacher-audio-toggle', { enabled: true });
                 } else {
                     this.studentMicEnabled = true;
-                    audioBtn.textContent = '🎤 My Mic On';
+                    if (audioBtn) audioBtn.textContent = '🎤 My Mic On';
                     this.sendWSMessage('student-mic-toggle', { enabled: true });
                 }
-
                 this.audioEnabled = true;
-                audioBtn.classList.add('active');
+                audioBtn?.classList.add('active');
                 this.addChatMessage('System', `Audio enabled (attempt ${attempt})`, 'system');
                 return;
-
             } catch (error) {
                 console.error(`❌ Attempt ${attempt} failed:`, error);
-
                 if (attempt === maxAttempts) {
-                    audioBtn.textContent = this.userRole === 'teacher' ? '📢 Broadcast Failed' : '🎤 Mic Failed';
-                    audioBtn.classList.remove('active');
-                    this.addChatMessage('System',
-                        `Failed to access microphone after ${maxAttempts} attempts. Please check permissions and try again.`,
-                        'error');
+                    if (audioBtn) {
+                        audioBtn.textContent = this.userRole === 'teacher' ? '📢 Broadcast Failed' : '🎤 Mic Failed';
+                        audioBtn.classList.remove('active');
+                    }
+                    this.addChatMessage('System', `Failed to access microphone after ${maxAttempts} attempts. Please check permissions and try again.`, 'error');
                 } else {
                     await new Promise(resolve => setTimeout(resolve, 1000));
                 }
@@ -377,33 +388,26 @@ class RuralClassroom {
         }
     }
 
-    // ✅ NEW: Stop teacher broadcast
     stopTeacherBroadcast() {
         if (this.localStream) {
             this.localStream.getTracks().forEach(track => track.stop());
             this.localStream = null;
         }
-
-        // Close all peer connections
         this.peerConnections.forEach((pc, peerId) => {
             pc.close();
             this.peerConnections.delete(peerId);
         });
-
         this.remoteAudioElements.forEach((element, peerId) => {
             element.remove();
             this.remoteAudioElements.delete(peerId);
         });
-
         this.teacherBroadcasting = false;
         this.audioEnabled = false;
     }
 
-    // ✅ ENHANCED: Peer connection creation with teacher detection
+    // --- WebRTC ---
     async createPeerConnection(peerId, isTeacherConnection = false) {
         console.log(`🔗 Creating peer connection with: ${peerId} (teacher: ${isTeacherConnection})`);
-
-        // Clean up existing connection if any
         if (this.peerConnections.has(peerId)) {
             console.log(`🔄 Cleaning up existing connection with ${peerId}`);
             const existingPc = this.peerConnections.get(peerId);
@@ -414,8 +418,8 @@ class RuralClassroom {
         const peerConnection = new RTCPeerConnection(this.rtcConfiguration);
         this.peerConnections.set(peerId, peerConnection);
 
-        // Only add tracks if this user has audio enabled
-        const hasAudioToSend = (this.userRole === 'teacher' && this.teacherBroadcasting) ||
+        const hasAudioToSend =
+            (this.userRole === 'teacher' && this.teacherBroadcasting) ||
             (this.userRole === 'student' && this.studentMicEnabled);
 
         if (this.localStream && this.localStream.getTracks().length > 0 && hasAudioToSend) {
@@ -433,19 +437,14 @@ class RuralClassroom {
 
         peerConnection.onicecandidate = (event) => {
             if (event.candidate) {
-                console.log(`🧊 ICE candidate for ${peerId}:`, event.candidate.type);
-                this.sendWSMessage('webrtc-ice-candidate', {
-                    candidate: event.candidate,
-                    targetPeer: peerId
-                });
+                console.log(`🧊 ICE candidate for ${peerId}`);
+                this.sendWSMessage('webrtc-ice-candidate', { candidate: event.candidate, targetPeer: peerId });
             }
         };
 
-        // ✅ KEEP existing connection state handling
         peerConnection.oniceconnectionstatechange = () => {
             const state = peerConnection.iceConnectionState;
             console.log(`🧊 ICE connection with ${peerId}: ${state}`);
-
             if (state === 'connected' && isTeacherConnection) {
                 this.addChatMessage('System', '📢 Connected to teacher audio', 'success');
             } else if (state === 'failed') {
@@ -465,7 +464,6 @@ class RuralClassroom {
         peerConnection.onconnectionstatechange = () => {
             const state = peerConnection.connectionState;
             console.log(`📡 Connection with ${peerId}: ${state}`);
-
             if (state === 'connected') {
                 this.addChatMessage('System', '🎉 Audio connection established!', 'success');
             } else if (state === 'failed') {
@@ -477,39 +475,24 @@ class RuralClassroom {
 
         try {
             console.log(`📤 Creating offer for ${peerId}`);
-            const offer = await peerConnection.createOffer({
-                offerToReceiveAudio: true,
-                offerToReceiveVideo: false
-            });
-
+            const offer = await peerConnection.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
             await peerConnection.setLocalDescription(offer);
             console.log(`📤 Sending offer to ${peerId}`);
-
-            this.sendWSMessage('webrtc-offer', {
-                offer: offer,
-                targetPeer: peerId
-            });
+            this.sendWSMessage('webrtc-offer', { offer: offer, targetPeer: peerId });
         } catch (error) {
             console.error(`❌ Error creating offer for ${peerId}:`, error);
             this.peerConnections.delete(peerId);
         }
     }
 
-    // ✅ KEEP all existing ICE restart methods
     async restartIceConnection(peerId) {
         const peerConnection = this.peerConnections.get(peerId);
         if (!peerConnection) return;
-
         try {
             console.log(`🔄 Restarting ICE connection with ${peerId}`);
             const offer = await peerConnection.createOffer({ iceRestart: true });
             await peerConnection.setLocalDescription(offer);
-
-            this.sendWSMessage('webrtc-offer', {
-                offer: offer,
-                targetPeer: peerId
-            });
-
+            this.sendWSMessage('webrtc-offer', { offer: offer, targetPeer: peerId });
             this.addChatMessage('System', 'Restarting audio connection...', 'system');
         } catch (error) {
             console.error(`❌ ICE restart failed for ${peerId}:`, error);
@@ -519,32 +502,25 @@ class RuralClassroom {
 
     async restartPeerConnection(peerId) {
         console.log(`🔄 Completely restarting peer connection with ${peerId}`);
-
         if (this.peerConnections.has(peerId)) {
             this.peerConnections.get(peerId).close();
             this.peerConnections.delete(peerId);
         }
-
         if (this.remoteAudioElements.has(peerId)) {
             this.remoteAudioElements.get(peerId).remove();
             this.remoteAudioElements.delete(peerId);
         }
-
         setTimeout(() => {
             const isTeacherConnection = this.teacherPeerId === peerId;
-            const shouldReconnect = (this.userRole === 'student') ||
-                (this.userRole === 'teacher' && this.teacherBroadcasting);
-
+            const shouldReconnect = (this.userRole === 'student') || (this.userRole === 'teacher' && this.teacherBroadcasting);
             if (shouldReconnect) {
                 this.createPeerConnection(peerId, isTeacherConnection);
             }
         }, 2000);
     }
 
-    // ✅ ENHANCED: Handle remote stream with teacher detection
     handleRemoteStream(peerId, stream, isTeacherConnection = false) {
         console.log(`🎵 Receiving audio from peer: ${peerId} (teacher: ${isTeacherConnection})`);
-
         let audioElement = this.remoteAudioElements.get(peerId);
         if (!audioElement) {
             audioElement = document.createElement('audio');
@@ -553,7 +529,7 @@ class RuralClassroom {
             audioElement.muted = false;
             audioElement.style.display = 'none';
             audioElement.preload = 'none';
-            audioElement.playsinline = true;
+            audioElement.playsInline = true;
 
             let audioContainer = document.getElementById('audioContainer');
             if (!audioContainer) {
@@ -562,11 +538,9 @@ class RuralClassroom {
                 audioContainer.style.display = 'none';
                 document.body.appendChild(audioContainer);
             }
-
             audioContainer.appendChild(audioElement);
             this.remoteAudioElements.set(peerId, audioElement);
 
-            // ✅ KEEP existing audio event handlers
             audioElement.addEventListener('canplay', () => {
                 console.log(`🎵 Audio ready to play from ${peerId}`);
                 if (audioElement.paused) {
@@ -575,14 +549,11 @@ class RuralClassroom {
                     });
                 }
             });
-
             audioElement.addEventListener('error', (e) => {
                 console.error(`Audio error for ${peerId}:`, e);
             });
         }
-
         audioElement.srcObject = stream;
-
         if (isTeacherConnection) {
             this.addChatMessage('System', '📢 Now receiving teacher audio', 'success');
         } else {
@@ -590,41 +561,36 @@ class RuralClassroom {
         }
     }
 
-    // ✅ KEEP existing stopAudio for compatibility
     stopAudio() {
         if (this.localStream) {
             this.localStream.getTracks().forEach(track => track.stop());
             this.localStream = null;
         }
-
         this.peerConnections.forEach((pc, peerId) => {
             pc.close();
             this.peerConnections.delete(peerId);
         });
-
         this.remoteAudioElements.forEach((element, peerId) => {
             element.remove();
             this.remoteAudioElements.delete(peerId);
         });
-
         this.audioEnabled = false;
         this.teacherBroadcasting = false;
         this.studentMicEnabled = false;
     }
 
-    // ✅ MODIFIED: Updated message handler for teacher broadcasting
+    // --- WebSocket messaging ---
     handleWebSocketMessage(message) {
         console.log('📨 Received message:', message);
-
         switch (message.type) {
-            case 'chat':
+            case 'chat': {
                 if (message.role !== this.userRole) {
                     const authorName = message.role === 'teacher' ? 'Teacher' : 'Student';
                     this.addChatMessage(authorName, message.data.text, 'user');
                 }
                 break;
-
-            case 'slides-loaded':
+            }
+            case 'slides-loaded': {
                 const { fileName, fileURL, fileType } = message.data;
                 if (fileType === '.pdf') {
                     this.loadPDFDirect(fileURL);
@@ -633,20 +599,16 @@ class RuralClassroom {
                 }
                 this.addChatMessage('System', `${fileName} loaded`, 'system');
                 break;
-
-            // ✅ NEW: Handle teacher broadcast status
-            case 'teacher-broadcast-status':
+            }
+            case 'teacher-broadcast-status': {
                 const { teacherPeerId, isEnabled } = message.data;
                 this.teacherPeerId = teacherPeerId;
-
                 if (this.userRole === 'student') {
                     if (isEnabled) {
                         this.addChatMessage('System', '📢 Teacher started broadcasting audio', 'success');
-                        // Automatically connect to teacher (students always receive teacher audio)
                         this.createPeerConnection(teacherPeerId, true);
                     } else {
                         this.addChatMessage('System', '📢 Teacher stopped broadcasting', 'system');
-                        // Clean up teacher connection
                         if (this.peerConnections.has(teacherPeerId)) {
                             this.peerConnections.get(teacherPeerId).close();
                             this.peerConnections.delete(teacherPeerId);
@@ -658,22 +620,20 @@ class RuralClassroom {
                     }
                 }
                 break;
-
-            // ✅ MODIFIED: Updated peer list handling for new broadcasting model
-            case 'peer-list':
+            }
+            case 'peer-list': {
                 this.handlePeerList(message.data.peers);
                 break;
-
-            case 'slide-change':
+            }
+            case 'slide-change': {
                 if (this.userRole === 'student') {
                     this.currentSlide = message.data.slide;
                     this.renderCurrentPage();
                     this.loadAnnotationForCurrentSlide();
                 }
                 break;
-
-            case 'annotation':
-                console.log('📝 Received annotation:', message.data);
+            }
+            case 'annotation': {
                 const slideNum = message.data.slideNum;
                 const annotationData = message.data.annotation;
                 this.annotations.set(slideNum, annotationData);
@@ -681,44 +641,42 @@ class RuralClassroom {
                     this.displayAnnotation(annotationData);
                 }
                 break;
-
-            case 'webrtc-offer':
+            }
+            case 'webrtc-offer': {
                 this.handleWebRTCOffer(message.data);
                 break;
-            case 'webrtc-answer':
+            }
+            case 'webrtc-answer': {
                 this.handleWebRTCAnswer(message.data);
                 break;
-            case 'webrtc-ice-candidate':
+            }
+            case 'webrtc-ice-candidate': {
                 this.handleWebRTCIceCandidate(message.data);
                 break;
-
-            // ✅ KEEP existing handlers for compatibility
-            case 'peer-audio-status':
+            }
+            case 'peer-audio-status': {
                 this.handlePeerAudioStatus(message.data);
                 break;
-            case 'audio-permission-request':
+            }
+            case 'audio-permission-request': {
                 this.handleAudioPermissionRequest(message.data);
                 break;
-
-            case 'system':
+            }
+            case 'system': {
                 this.addChatMessage('System', message.data.message, 'system');
                 break;
-
+            }
             default:
                 console.log('Unknown message type:', message.type);
         }
     }
 
-    // ✅ MODIFIED: Enhanced peer list handling for teacher broadcasting
     async handlePeerList(peers) {
         console.log('📋 Received peer list:', peers);
 
-        // Find teacher in peer list
-        const teacher = peers.find(peer => peer.isTeacher);
+        const teacher = peers.find(p => p.isTeacher);
         if (teacher) {
             this.teacherPeerId = teacher.id;
-
-            // If student and teacher is broadcasting, auto-connect
             if (this.userRole === 'student' && teacher.teacherBroadcasting) {
                 if (!this.peerConnections.has(teacher.id)) {
                     console.log(`📢 Auto-connecting to teacher broadcast: ${teacher.id}`);
@@ -727,7 +685,6 @@ class RuralClassroom {
             }
         }
 
-        // For teacher: connect to students who have their mics on
         if (this.userRole === 'teacher' && this.teacherBroadcasting) {
             let delay = 0;
             for (const peer of peers) {
@@ -741,14 +698,13 @@ class RuralClassroom {
             }
         }
 
-        // ✅ KEEP backwards compatibility - remove departed peers
+        // Remove departed peers
         for (const [peerId, connection] of this.peerConnections) {
-            const peerStillExists = peers.some(peer => peer.id === peerId);
-            if (!peerStillExists) {
+            const stillHere = peers.some(p => p.id === peerId);
+            if (!stillHere) {
                 console.log(`🗑️ Removing connection to departed peer ${peerId}`);
                 connection.close();
                 this.peerConnections.delete(peerId);
-
                 if (this.remoteAudioElements.has(peerId)) {
                     this.remoteAudioElements.get(peerId).remove();
                     this.remoteAudioElements.delete(peerId);
@@ -757,7 +713,6 @@ class RuralClassroom {
         }
     }
 
-    // ✅ KEEP existing methods for backwards compatibility
     requestAudioPermissions() {
         if (this.userRole === 'teacher') {
             this.sendWSMessage('request-audio-permissions', {});
@@ -770,7 +725,6 @@ class RuralClassroom {
         const role = isTeacher ? 'Teacher' : 'Student';
         const status = enabled ? 'enabled' : 'disabled';
         this.addChatMessage('System', `${role} ${status} audio`, 'system');
-
         if (enabled && this.audioEnabled && !this.peerConnections.has(peerID)) {
             console.log(`Peer ${peerID} enabled audio, attempting connection`);
             setTimeout(() => this.createPeerConnection(peerID), 1000);
@@ -778,27 +732,23 @@ class RuralClassroom {
     }
 
     handleAudioPermissionRequest(data) {
-        const { fromPeer, isTeacher } = data;
+        const { isTeacher } = data;
         if (this.userRole === 'student' && isTeacher) {
             const response = confirm('Teacher is requesting audio permissions. Enable your microphone?');
-            if (response) {
-                this.toggleStudentMic();
-            }
+            if (response) this.toggleStudentMic();
         }
     }
 
-    // ✅ KEEP all existing WebRTC signal handlers
+    // WebRTC signal handlers
     async handleWebRTCOffer(data) {
         const { offer, fromPeer } = data;
         console.log(`📞 Received offer from ${fromPeer}`);
-
         const peerConnection = new RTCPeerConnection(this.rtcConfiguration);
         this.peerConnections.set(fromPeer, peerConnection);
 
-        // Only add tracks if this user has audio to send
-        const hasAudioToSend = (this.userRole === 'teacher' && this.teacherBroadcasting) ||
+        const hasAudioToSend =
+            (this.userRole === 'teacher' && this.teacherBroadcasting) ||
             (this.userRole === 'student' && this.studentMicEnabled);
-
         if (this.localStream && hasAudioToSend) {
             this.localStream.getTracks().forEach(track => {
                 peerConnection.addTrack(track, this.localStream);
@@ -809,13 +759,9 @@ class RuralClassroom {
             const isTeacherConnection = this.teacherPeerId === fromPeer;
             this.handleRemoteStream(fromPeer, event.streams[0], isTeacherConnection);
         };
-
         peerConnection.onicecandidate = (event) => {
             if (event.candidate) {
-                this.sendWSMessage('webrtc-ice-candidate', {
-                    candidate: event.candidate,
-                    targetPeer: fromPeer
-                });
+                this.sendWSMessage('webrtc-ice-candidate', { candidate: event.candidate, targetPeer: fromPeer });
             }
         };
 
@@ -823,12 +769,8 @@ class RuralClassroom {
             await peerConnection.setRemoteDescription(offer);
             const answer = await peerConnection.createAnswer();
             await peerConnection.setLocalDescription(answer);
-
             console.log(`📞 Sending answer to ${fromPeer}`);
-            this.sendWSMessage('webrtc-answer', {
-                answer: answer,
-                targetPeer: fromPeer
-            });
+            this.sendWSMessage('webrtc-answer', { answer: answer, targetPeer: fromPeer });
         } catch (error) {
             console.error('Error handling offer:', error);
         }
@@ -837,7 +779,6 @@ class RuralClassroom {
     async handleWebRTCAnswer(data) {
         const { answer, fromPeer } = data;
         console.log(`📞 Received answer from ${fromPeer}`);
-
         const peerConnection = this.peerConnections.get(fromPeer);
         if (peerConnection) {
             try {
@@ -851,14 +792,11 @@ class RuralClassroom {
 
     async handleWebRTCIceCandidate(data) {
         const { candidate, fromPeer } = data;
-
         if (!fromPeer) {
             console.error('❌ ICE candidate missing fromPeer ID:', data);
             return;
         }
-
         console.log(`🧊 Received ICE candidate from ${fromPeer}`);
-
         const peerConnection = this.peerConnections.get(fromPeer);
         if (peerConnection && candidate) {
             try {
@@ -872,24 +810,24 @@ class RuralClassroom {
         }
     }
 
-    // ✅ KEEP existing setupAudioPermissionMonitoring
+    // --- Permission monitoring ---
     setupAudioPermissionMonitoring() {
         if (navigator.permissions && navigator.permissions.query) {
             navigator.permissions.query({ name: 'microphone' }).then(result => {
                 console.log('🎤 Initial microphone permission:', result.state);
-
                 result.addEventListener('change', () => {
                     console.log('🎤 Microphone permission changed to:', result.state);
-
                     if (result.state === 'denied') {
                         if (this.userRole === 'teacher' && this.teacherBroadcasting) {
                             this.stopTeacherBroadcast();
                             const audioBtn = document.getElementById('audioToggleBtn');
-                            audioBtn.textContent = '📢 Permission Lost';
-                            audioBtn.style.backgroundColor = '#f44336';
+                            if (audioBtn) {
+                                audioBtn.textContent = '📢 Permission Lost';
+                                audioBtn.style.backgroundColor = '#f44336';
+                            }
                             this.addChatMessage('System', 'Microphone permission lost - broadcasting stopped', 'error');
                         } else if (this.userRole === 'student' && this.studentMicEnabled) {
-                            this.toggleStudentMic(); // Turn off mic
+                            this.toggleStudentMic();
                             this.addChatMessage('System', 'Microphone permission lost', 'error');
                         }
                     }
@@ -900,13 +838,13 @@ class RuralClassroom {
         }
     }
 
-    // ✅ KEEP all existing methods unchanged (annotation, slide control, etc.)
+    // --- Annotation ---
     selectPopupTool(toolBtn) {
         document.querySelectorAll('.popup-tool-btn').forEach(btn => {
             btn.classList.remove('active');
         });
-
         toolBtn.classList.add('active');
+
         this.annotationTool = toolBtn.dataset.tool;
         this.annotationSettings.tool = toolBtn.dataset.tool;
 
@@ -928,7 +866,6 @@ class RuralClassroom {
             if (sizeSlider) sizeSlider.value = this.brushSize;
             if (sizeValue) sizeValue.textContent = this.brushSize + 'px';
         }
-
         console.log('🔧 Tool selected:', this.annotationTool);
     }
 
@@ -936,25 +873,19 @@ class RuralClassroom {
         document.querySelectorAll('.popup-color-btn').forEach(btn => {
             btn.classList.remove('active');
         });
-
         colorBtn.classList.add('active');
         this.annotationColor = colorBtn.dataset.color;
         this.annotationSettings.color = colorBtn.dataset.color;
-
         console.log('🎨 Color selected - auto-starting:', this.annotationColor);
-
         setTimeout(() => {
             const popup = document.getElementById('annotationPopup');
-            if (popup) {
-                popup.hidePopover();
-            }
+            if (popup) popup.hidePopover();
         }, 150);
     }
 
     startAnnotationMode() {
         this.isAnnotating = true;
         document.getElementById('annotationPopup')?.hidePopover();
-
         const penBtn = document.getElementById('penToggleBtn');
         if (penBtn) {
             penBtn.textContent = '❌';
@@ -962,24 +893,22 @@ class RuralClassroom {
             penBtn.classList.add('active');
             penBtn.removeAttribute('popovertarget');
         }
-
-        this.canvas.style.display = 'block';
-        this.canvas.classList.add('drawing');
-        this.resizeCanvas();
-        this.resetCanvasState();
-
+        if (this.canvas) {
+            this.canvas.style.display = 'block';
+            this.canvas.classList.add('drawing');
+            this.resizeCanvas();
+            this.resetCanvasState();
+        }
         const settingsInfo = this.annotationTool === 'eraser'
             ? `Eraser - Size: ${this.eraserSize}px`
             : `${this.getColorName(this.annotationColor)} pen - Size: ${this.brushSize}px`;
-
         this.addChatMessage('System', `${settingsInfo}`, 'system');
         console.log('✏️ Annotation started:', this.annotationTool);
     }
 
     stopAnnotationMode() {
         this.isAnnotating = false;
-        this.canvas.classList.remove('drawing');
-
+        this.canvas?.classList.remove('drawing');
         const penBtn = document.getElementById('penToggleBtn');
         if (penBtn) {
             penBtn.textContent = '🖊️';
@@ -987,7 +916,6 @@ class RuralClassroom {
             penBtn.classList.remove('active');
             penBtn.setAttribute('popovertarget', 'annotationPopup');
         }
-
         this.addChatMessage('System', 'Annotation stopped - drawings preserved', 'system');
         console.log('✏️ Annotation stopped - annotations remain visible');
     }
@@ -1013,13 +941,11 @@ class RuralClassroom {
     }
 
     startDrawing(e) {
-        if (!this.isAnnotating || this.userRole !== 'teacher') return;
-
+        if (!this.isAnnotating || this.userRole !== 'teacher' || !this.canvas || !this.ctx) return;
         this.isDrawing = true;
         const rect = this.canvas.getBoundingClientRect();
         this.lastX = e.clientX - rect.left;
         this.lastY = e.clientY - rect.top;
-
         this.ctx.beginPath();
         this.ctx.moveTo(this.lastX, this.lastY);
 
@@ -1032,20 +958,16 @@ class RuralClassroom {
             this.ctx.strokeStyle = this.annotationColor;
             this.ctx.lineWidth = this.brushSize;
         }
-
         this.ctx.lineCap = 'round';
         this.ctx.lineJoin = 'round';
-
         console.log('✏️ Started drawing:', this.annotationTool);
     }
 
     draw(e) {
-        if (!this.isDrawing) return;
-
+        if (!this.isDrawing || !this.canvas || !this.ctx) return;
         const rect = this.canvas.getBoundingClientRect();
         const currentX = e.clientX - rect.left;
         const currentY = e.clientY - rect.top;
-
         this.ctx.lineTo(currentX, currentY);
         this.ctx.stroke();
         this.ctx.beginPath();
@@ -1053,43 +975,37 @@ class RuralClassroom {
     }
 
     stopDrawing() {
-        if (!this.isDrawing) return;
-
+        if (!this.isDrawing || !this.canvas || !this.ctx) return;
         this.isDrawing = false;
         this.ctx.globalCompositeOperation = 'source-over';
-
         if (this.userRole === 'teacher') {
             const annotationData = this.canvas.toDataURL();
             this.annotations.set(this.currentSlide, annotationData);
-            this.sendWSMessage('annotation', {
-                slideNum: this.currentSlide,
-                annotation: annotationData
-            });
+            this.sendWSMessage('annotation', { slideNum: this.currentSlide, annotation: annotationData });
             console.log('📝 Saved annotation for slide', this.currentSlide);
         }
     }
 
+    // --- Join / WS ---
     async joinClass() {
         console.log('🖱️ Join button clicked!');
         if (this.isConnected) {
             console.log('Already connected');
             return;
         }
-
         try {
             const joinBtn = document.getElementById('joinBtn');
-            joinBtn.textContent = '🔄 Connecting...';
-            joinBtn.disabled = true;
-
+            if (joinBtn) {
+                joinBtn.textContent = '🔄 Connecting...';
+                joinBtn.disabled = true;
+            }
             await this.connectWebSocket();
             this.updateToConnectedState();
-
             if (this.userRole === 'teacher') {
                 this.addChatMessage('System', 'Welcome Teacher! Click "Start Broadcasting" to share audio with students 📢', 'system');
             } else {
                 this.addChatMessage('System', 'Welcome Student! You will automatically hear the teacher when they start broadcasting 🎓', 'system');
             }
-
             console.log('✅ Successfully joined class');
         } catch (error) {
             console.error('❌ Failed to join class:', error);
@@ -1101,8 +1017,7 @@ class RuralClassroom {
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const host = window.location.hostname === 'localhost' ? '127.0.0.1' : window.location.host;
         const port = window.location.port ? `:${window.location.port}` : '';
-        const wsUrl = `${protocol}//${host}${port}/ws/main-classroom`;
-
+        const wsUrl = `${protocol}//${window.location.host}/ws/main-classroom`;
         console.log('🔗 Connecting to WebSocket:', wsUrl);
 
         return new Promise((resolve, reject) => {
@@ -1110,7 +1025,7 @@ class RuralClassroom {
 
             const connectionTimeout = setTimeout(() => {
                 console.error('❌ WebSocket connection timeout');
-                this.ws.close();
+                try { this.ws.close(); } catch (e) {}
                 reject(new Error('Connection timeout'));
             }, 10000);
 
@@ -1118,6 +1033,7 @@ class RuralClassroom {
                 clearTimeout(connectionTimeout);
                 console.log('✅ WebSocket connected');
                 this.isConnected = true;
+                // Client still sends role for UI, server enforces session role anyway
                 this.sendWSMessage('join', { role: this.userRole });
                 resolve();
             };
@@ -1148,13 +1064,7 @@ class RuralClassroom {
 
     sendWSMessage(type, data) {
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            const message = {
-                type: type,
-                role: this.userRole,
-                data: data,
-                timestamp: new Date().toISOString()
-            };
-
+            const message = { type, role: this.userRole, data, timestamp: new Date().toISOString() };
             try {
                 this.ws.send(JSON.stringify(message));
                 console.log(`📤 Sent ${type} message:`, data);
@@ -1166,10 +1076,11 @@ class RuralClassroom {
         }
     }
 
+    // --- Chat UI ---
     sendMessage() {
         const input = document.getElementById('messageInput');
+        if (!input) return;
         const message = input.value.trim();
-
         if (message && this.isConnected) {
             console.log(`💬 Sending message: "${message}" as ${this.userRole}`);
             this.addChatMessage('You', message, 'own');
@@ -1182,18 +1093,18 @@ class RuralClassroom {
 
     addChatMessage(author, text, type = 'user') {
         const chatMessages = document.getElementById('chatMessages');
+        if (!chatMessages) return;
         const messageDiv = document.createElement('div');
         messageDiv.className = `message message-${type}`;
-
         const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         messageDiv.innerHTML = `
-            <div class="message-author">${this.escapeHtml(author)} <span style="opacity: 0.6; font-size: 11px;">${time}</span></div>
-            <div class="message-text">${this.escapeHtml(text)}</div>
-        `;
-
+      <div class="message-author">${this.escapeHtml(author)} <span style="color:#999;font-weight:400;font-size:12px;">${time}</span></div>
+      <div class="message-text">${this.escapeHtml(text)}</div>
+    `;
         chatMessages.appendChild(messageDiv);
         chatMessages.scrollTop = chatMessages.scrollHeight;
 
+        // cap at 100 messages
         while (chatMessages.children.length > 100) {
             chatMessages.removeChild(chatMessages.firstChild);
         }
@@ -1212,65 +1123,111 @@ class RuralClassroom {
         const sendBtn = document.getElementById('sendBtn');
         const chatStatus = document.getElementById('chatStatus');
 
-        joinBtn.textContent = '✅ Connected';
-        joinBtn.classList.add('connected');
-        muteBtn.disabled = false;
-        messageInput.disabled = false;
-        sendBtn.disabled = false;
-        chatStatus.textContent = 'Live';
-        chatStatus.classList.add('live');
-        document.getElementById('chatMessages').innerHTML = '';
+        if (joinBtn) {
+            joinBtn.textContent = '✅ Connected';
+            joinBtn.classList.add('connected');
+        }
+        if (muteBtn) muteBtn.disabled = false;
+        if (messageInput) messageInput.disabled = false;
+        if (sendBtn) sendBtn.disabled = false;
+        if (chatStatus) {
+            chatStatus.textContent = 'Live';
+            chatStatus.classList.add('live');
+        }
+        const chatMessages = document.getElementById('chatMessages');
+        if (chatMessages) chatMessages.innerHTML = '';
     }
 
     updateConnectionStatus(connected) {
         const joinBtn = document.getElementById('joinBtn');
         const chatStatus = document.getElementById('chatStatus');
-
         if (connected) {
             this.updateToConnectedState();
         } else {
-            joinBtn.textContent = '🚀 Join Class';
-            joinBtn.disabled = false;
-            chatStatus.textContent = 'Offline';
-            chatStatus.classList.remove('live');
+            if (joinBtn) {
+                joinBtn.textContent = '🚀 Join Class';
+                joinBtn.disabled = false;
+            }
+            if (chatStatus) {
+                chatStatus.textContent = 'Offline';
+                chatStatus.classList.remove('live');
+            }
         }
     }
 
     handleConnectionError() {
         const joinBtn = document.getElementById('joinBtn');
+        if (!joinBtn) return;
         joinBtn.textContent = '❌ Connection Failed';
-
         setTimeout(() => {
             joinBtn.textContent = '🚀 Join Class';
             joinBtn.disabled = false;
         }, 3000);
     }
 
-    // ✅ KEEP all existing PDF and slide methods unchanged
+    // --- PDF & slides ---
     async loadPDFDirect(fileURL) {
         try {
             console.log('📄 Loading PDF:', fileURL);
+            
+            // Check if PDF.js is available
+            if (typeof pdfjsLib === 'undefined') {
+                throw new Error('PDF.js library not loaded');
+            }
+            
+            // Test if file URL is accessible first
+            try {
+                const response = await fetch(fileURL);
+                if (!response.ok) {
+                    throw new Error(`PDF file not accessible: ${response.status} ${response.statusText}`);
+                }
+                console.log('✅ PDF file accessible');
+            } catch (fetchError) {
+                console.error('❌ Cannot fetch PDF file:', fetchError);
+                throw new Error(`Cannot access PDF file: ${fetchError.message}`);
+            }
+            
             const loadingTask = pdfjsLib.getDocument(fileURL);
             this.pdfDoc = await loadingTask.promise;
             this.totalSlides = this.pdfDoc.numPages;
             this.currentSlide = 1;
 
-            document.getElementById('pdfCanvas').style.display = 'block';
-            document.getElementById('slideTitle').style.display = 'none';
-            document.getElementById('slideText').style.display = 'none';
-            document.getElementById('slideImage').style.display = 'none';
-            this.canvas.style.display = 'block';
+            // Show PDF canvas and hide other elements
+            const pdfCanvas = document.getElementById('pdfCanvas');
+            const slideTitle = document.getElementById('slideTitle');
+            const slideText = document.getElementById('slideText');
+            const slideImage = document.getElementById('slideImage');
+            
+            if (pdfCanvas) pdfCanvas.style.display = 'block';
+            if (slideTitle) slideTitle.style.display = 'none';
+            if (slideText) slideText.style.display = 'none';
+            if (slideImage) slideImage.style.display = 'none';
+            if (this.canvas) this.canvas.style.display = 'block';
 
-            this.renderCurrentPage();
+            await this.renderCurrentPage();
             this.updateSlideDisplay();
             this.loadAnnotationForCurrentSlide();
 
             console.log(`✅ PDF loaded: ${this.totalSlides} pages`);
+            this.addChatMessage('System', `PDF loaded with ${this.totalSlides} slides`, 'success');
+
         } catch (error) {
             console.error('❌ PDF loading failed:', error);
-            this.addChatMessage('System', 'Failed to load PDF', 'error');
+            this.addChatMessage('System', `Failed to load PDF: ${error.message}`, 'error');
+            
+            // Show fallback content
+            const pdfCanvas = document.getElementById('pdfCanvas');
+            const slideTitle = document.getElementById('slideTitle');
+            const slideText = document.getElementById('slideText');
+            
+            if (pdfCanvas) pdfCanvas.style.display = 'none';
+            if (slideTitle) slideTitle.style.display = 'block';
+            if (slideText) slideText.style.display = 'block';
+            if (slideTitle) slideTitle.textContent = 'PDF Loading Failed';
+            if (slideText) slideText.textContent = `Error: ${error.message}`;
         }
     }
+
 
     async loadPPTXDirect(fileURL) {
         console.log('📊 PPTX file uploaded:', fileURL);
@@ -1278,34 +1235,49 @@ class RuralClassroom {
     }
 
     async renderCurrentPage() {
-        if (!this.pdfDoc) return;
-
+        if (!this.pdfDoc) {
+            console.warn('❌ No PDF document loaded');
+            return;
+        }
+        
         try {
             const page = await this.pdfDoc.getPage(this.currentSlide);
             const canvas = document.getElementById('pdfCanvas');
+            if (!canvas) {
+                console.error('❌ PDF canvas element not found');
+                return;
+            }
+            
             const ctx = canvas.getContext('2d');
             const slideDisplay = document.getElementById('slideDisplay');
-
+            
+            if (!slideDisplay) {
+                console.error('❌ Slide display element not found');
+                return;
+            }
+            
             const containerWidth = slideDisplay.offsetWidth - 40;
             const containerHeight = slideDisplay.offsetHeight - 40;
-
+            
+            console.log(`📐 Container size: ${containerWidth}x${containerHeight}`);
+            
             const viewport = page.getViewport({ scale: 1 });
             const scaleX = containerWidth / viewport.width;
             const scaleY = containerHeight / viewport.height;
             const scale = Math.min(scaleX, scaleY, 2);
-
             const scaledViewport = page.getViewport({ scale });
+
             canvas.width = scaledViewport.width;
             canvas.height = scaledViewport.height;
-
-            await page.render({
-                canvasContext: ctx,
-                viewport: scaledViewport
-            }).promise;
-
-            console.log(`📄 Rendered page ${this.currentSlide}/${this.totalSlides}`);
+            
+            console.log(`📄 Rendering page ${this.currentSlide}/${this.totalSlides} at scale ${scale}`);
+            
+            await page.render({ canvasContext: ctx, viewport: scaledViewport }).promise;
+            console.log(`✅ Rendered page ${this.currentSlide}/${this.totalSlides}`);
+            
         } catch (error) {
             console.error('❌ Page rendering failed:', error);
+            this.addChatMessage('System', `Failed to render page ${this.currentSlide}: ${error.message}`, 'error');
         }
     }
 
@@ -1320,12 +1292,11 @@ class RuralClassroom {
         }
     }
 
-    displayAnnotation(annotationData) {
-        if (!this.ctx || !annotationData) return;
 
+    displayAnnotation(annotationData) {
+        if (!this.ctx || !annotationData || !this.canvas) return;
         this.canvas.style.display = 'block';
         this.resizeCanvas();
-
         const img = new Image();
         img.onload = () => {
             this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -1360,25 +1331,21 @@ class RuralClassroom {
 
     resizeCanvas() {
         if (!this.canvas) return;
-
         const slideDisplay = document.getElementById('slideDisplay');
-        const newWidth = slideDisplay.offsetWidth;
-        const newHeight = slideDisplay.offsetHeight;
+        const newWidth = slideDisplay?.offsetWidth || this.canvas.width;
+        const newHeight = slideDisplay?.offsetHeight || this.canvas.height;
 
         if (this.canvas.width !== newWidth || this.canvas.height !== newHeight) {
             this.canvas.width = newWidth;
             this.canvas.height = newHeight;
             this.canvas.style.width = newWidth + 'px';
             this.canvas.style.height = newHeight + 'px';
-
             if (this.annotations.has(this.currentSlide)) {
                 const annotationData = this.annotations.get(this.currentSlide);
                 this.displayAnnotation(annotationData);
             }
-
             console.log('📐 Canvas resized:', newWidth, 'x', newHeight);
         }
-
         this.resetCanvasState();
     }
 
@@ -1386,68 +1353,67 @@ class RuralClassroom {
         if (slideNum !== null) {
             this.currentSlide = slideNum;
         }
-
         console.log('🖼️ Updating slide display:', this.currentSlide, 'Total:', this.totalSlides);
         document.getElementById('slideCounter').textContent = `Slide ${this.currentSlide}`;
 
         if (this.totalSlides > 0) {
             const progress = (this.currentSlide / this.totalSlides) * 100;
-            document.getElementById('progressFilled').style.width = `${progress}%`;
+            const progressFilled = document.getElementById('progressFilled');
+            if (progressFilled) progressFilled.style.width = `${progress}%`;
         }
-
-        document.getElementById('prevBtn').disabled = this.currentSlide <= 1;
-        document.getElementById('nextBtn').disabled = this.currentSlide >= this.totalSlides;
-
+        const prevBtn = document.getElementById('prevBtn');
+        const nextBtn = document.getElementById('nextBtn');
+        if (prevBtn) prevBtn.disabled = this.currentSlide <= 1;
+        if (nextBtn) nextBtn.disabled = this.currentSlide >= this.totalSlides;
         this.saveToStorage();
     }
 
     async uploadSlides(file) {
         if (!file) return;
-
         const formData = new FormData();
         formData.append('slides', file);
         formData.append('classId', '1');
-
         try {
             const uploadBtn = document.getElementById('uploadBtn');
-            uploadBtn.textContent = '⏳ Uploading...';
-            uploadBtn.disabled = true;
-
-            const response = await fetch('/api/slides/upload', {
-                method: 'POST',
-                body: formData
-            });
-
+            if (uploadBtn) {
+                uploadBtn.textContent = '⏳ Uploading...';
+                uploadBtn.disabled = true;
+            }
+            const response = await fetch('/api/slides/upload', { method: 'POST', body: formData });
             const result = await response.json();
             if (result.success) {
                 this.addChatMessage('System', `${result.fileName} uploaded successfully`, 'success');
             }
-
-            uploadBtn.textContent = '📁 Upload Slides';
-            uploadBtn.disabled = false;
+            if (uploadBtn) {
+                uploadBtn.textContent = '📁 Upload Slides';
+                uploadBtn.disabled = false;
+            }
         } catch (error) {
             console.error('Upload failed:', error);
             this.addChatMessage('System', 'Upload failed', 'error');
+            const uploadBtn = document.getElementById('uploadBtn');
+            if (uploadBtn) {
+                uploadBtn.textContent = '📁 Upload Slides';
+                uploadBtn.disabled = false;
+            }
         }
     }
 
+    // --- Misc UI ---
     updateCurrentDate() {
-        const date = new Date().toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric'
-        });
-        document.getElementById('currentDate').textContent = date;
+        const date = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        const el = document.getElementById('currentDate');
+        if (el) el.textContent = date;
     }
 
     loadFromStorage() {
         const savedVolume = localStorage.getItem('classroom-volume');
         if (savedVolume) {
             this.volume = parseInt(savedVolume);
-            document.getElementById('volumeSlider').value = this.volume;
+            const slider = document.getElementById('volumeSlider');
+            if (slider) slider.value = this.volume;
             this.updateVolume(this.volume);
         }
-
         const savedSlide = localStorage.getItem('classroom-slide');
         if (savedSlide) {
             this.currentSlide = parseInt(savedSlide);
@@ -1456,22 +1422,19 @@ class RuralClassroom {
     }
 
     saveToStorage() {
-        localStorage.setItem('classroom-volume', this.volume);
-        localStorage.setItem('classroom-slide', this.currentSlide);
+        localStorage.setItem('classroom-volume', String(this.volume));
+        localStorage.setItem('classroom-slide', String(this.currentSlide));
     }
 
     setupUnloadHandler() {
         window.addEventListener('beforeunload', () => {
             if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-                this.ws.close(1000, 'Page unloading');
+                try { this.ws.close(1000, 'Page unloading'); } catch (e) {}
             }
-
-            // Clean up audio streams
             if (this.localStream) {
                 this.localStream.getTracks().forEach(track => track.stop());
             }
         });
-
         document.addEventListener('fullscreenchange', () => {
             this.handleFullscreenChange();
         });
@@ -1480,36 +1443,36 @@ class RuralClassroom {
     toggleMute() {
         this.isMuted = !this.isMuted;
         const muteBtn = document.getElementById('muteBtn');
-        muteBtn.textContent = this.isMuted ? '🔇 Mute' : '🎤 Unmute';
+        if (muteBtn) muteBtn.textContent = this.isMuted ? '🔇 Mute' : '🎤 Unmute';
         this.sendWSMessage('mute-status', { muted: this.isMuted });
     }
 
     togglePlayPause() {
         this.isPlaying = !this.isPlaying;
         const btn = document.getElementById('playPauseBtn');
-        btn.textContent = this.isPlaying ? '⏸' : '▶';
+        if (btn) btn.textContent = this.isPlaying ? '⏸' : '▶';
     }
 
     updateVolume(volume) {
         this.volume = parseInt(volume);
         const volumeBtn = document.getElementById('volumeBtn');
-
-        if (this.volume === 0) {
-            volumeBtn.textContent = '🔇';
-        } else if (this.volume < 30) {
-            volumeBtn.textContent = '🔈';
-        } else if (this.volume < 70) {
-            volumeBtn.textContent = '🔉';
-        } else {
-            volumeBtn.textContent = '🔊';
+        if (volumeBtn) {
+            if (this.volume === 0) {
+                volumeBtn.textContent = '🔇';
+            } else if (this.volume < 30) {
+                volumeBtn.textContent = '🔈';
+            } else if (this.volume < 70) {
+                volumeBtn.textContent = '🔉';
+            } else {
+                volumeBtn.textContent = '🔊';
+            }
         }
-
         this.saveToStorage();
     }
 
     toggleVolume() {
         const volumeSlider = document.getElementById('volumeSlider');
-
+        if (!volumeSlider) return;
         if (this.volume > 0) {
             this.previousVolume = this.volume;
             this.updateVolume(0);
@@ -1523,16 +1486,14 @@ class RuralClassroom {
 
     seekTo(event) {
         const progressBar = document.getElementById('progressBar');
+        if (!progressBar) return;
         const rect = progressBar.getBoundingClientRect();
         const clickX = event.clientX - rect.left;
         const percentage = clickX / rect.width;
-
         const newSlide = Math.ceil(percentage * this.totalSlides);
         this.currentSlide = Math.max(1, Math.min(newSlide, this.totalSlides));
-
         this.renderCurrentPage();
         this.updateSlideDisplay();
-
         if (this.userRole === 'teacher') {
             this.sendWSMessage('slide-change', { slide: this.currentSlide });
         }
@@ -1540,7 +1501,7 @@ class RuralClassroom {
 
     toggleFullscreen() {
         const slideDisplay = document.getElementById('slideDisplay');
-
+        if (!slideDisplay) return;
         if (!document.fullscreenElement) {
             slideDisplay.classList.add('fullscreen-mode');
             slideDisplay.requestFullscreen().catch(err => {
@@ -1555,7 +1516,7 @@ class RuralClassroom {
 
     handleFullscreenChange() {
         const slideDisplay = document.getElementById('slideDisplay');
-
+        if (!slideDisplay) return;
         if (document.fullscreenElement) {
             this.isFullscreen = true;
             console.log('📺 Entered fullscreen mode');
@@ -1567,10 +1528,8 @@ class RuralClassroom {
     }
 
     handleKeyboard(event) {
-        if (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA') {
-            return;
-        }
-
+        const tag = event.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
         switch (event.key) {
             case ' ':
                 event.preventDefault();
@@ -1598,12 +1557,14 @@ class RuralClassroom {
     }
 
     handleOnline() {
-        document.getElementById('offlineIndicator').style.display = 'none';
+        const bar = document.getElementById('offlineIndicator');
+        if (bar) bar.style.display = 'none';
         this.addChatMessage('System', 'Back online! 🌐', 'success');
     }
 
     handleOffline() {
-        document.getElementById('offlineIndicator').style.display = 'block';
+        const bar = document.getElementById('offlineIndicator');
+        if (bar) bar.style.display = 'block';
         this.addChatMessage('System', 'You are offline. Some features may not work.', 'warning');
     }
 }
