@@ -597,6 +597,9 @@ class RuralClassroom {
                 } else if (fileType === '.pptx' || fileType === '.ppt') {
                     this.loadPPTXDirect(fileURL);
                 }
+                else if (fileType === '.png' || fileType === '.jpg'){
+                    this.loadImageDirect(fileURL);
+                }
                 this.addChatMessage('System', `${fileName} loaded`, 'system');
                 break;
             }
@@ -1233,7 +1236,21 @@ class RuralClassroom {
         console.log('📊 PPTX file uploaded:', fileURL);
         this.addChatMessage('System', 'PowerPoint files will be supported soon. Please use PDF for now.', 'system');
     }
-
+    async loadImageDirect(fileURL) {
+        // Hide PDF and PPTX viewers
+        const pdfCanvas = document.getElementById('pdfCanvas');
+        const slideImage = document.getElementById('slideImage');
+        if (pdfCanvas) pdfCanvas.style.display = 'none';
+        // Show image
+        if (slideImage) {
+            slideImage.src = fileURL;
+            slideImage.style.display = 'block';
+        }
+        this.addChatMessage('System', `Image loaded as slide.`, 'success');
+    };
+    
+    
+    
     async renderCurrentPage() {
         if (!this.pdfDoc) {
             console.warn('❌ No PDF document loaded');

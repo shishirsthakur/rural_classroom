@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PDF Test</title>
+    <title>File Viewer Test</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <script>
         // Configure pdf.js worker
@@ -56,24 +56,36 @@
         .success { background: #d4edda; color: #155724; }
         .error { background: #f8d7da; color: #721c24; }
         .info { background: #d1ecf1; color: #0c5460; }
+        table {
+            border-collapse: collapse;
+            margin-top: 15px;
+            width: 100%;
+        }
+        td, th {
+            border: 1px solid #ccc;
+            padding: 6px 10px;
+        }
     </style>
 </head>
 <body>
     <div class="container">
-        <h1>PDF.js Test Page</h1>
+        <h1>File Viewer Test Page</h1>
         
         <div class="controls">
-            <h3>Test PDFs</h3>
-            <button onclick="loadPDF('/static/uploads/1/1756732271_ds.pdf')">Load ds.pdf</button>
-            <button onclick="loadPDF('/static/uploads/1/1756734954_Porus.pdf')">Load Porus.pdf</button>
+            <h3>Test Files</h3>
+            <button onclick="loadFile('/static/uploads/1/1756732271_ds.pdf')">Load ds.pdf</button>
+            <button onclick="loadFile('/static/uploads/1/1756734954_Porus.pdf')">Load Porus.pdf</button>
+            <button onclick="loadFile('/static/uploads/1/sample.jpg')">Load JPG</button>
+            <button onclick="loadFile('/static/uploads/1/data.csv')">Load CSV</button>
             <button onclick="clearCanvas()">Clear Canvas</button>
         </div>
         
         <div id="status"></div>
         <canvas id="pdfCanvas" width="800" height="600"></canvas>
+        <div id="csvContainer"></div>
         
         <div class="controls">
-            <h3>Navigation</h3>
+            <h3>Navigation (PDF only)</h3>
             <button onclick="prevPage()" id="prevBtn" disabled>Previous</button>
             <span id="pageInfo">Page 0 of 0</span>
             <button onclick="nextPage()" id="nextBtn" disabled>Next</button>
@@ -89,63 +101,65 @@
             const statusDiv = document.getElementById('status');
             statusDiv.innerHTML = `<div class="status ${type}">${message}</div>`;
         }
-        
-        async function loadPDF(url) {
+
+        // --- UNIVERSAL FILE LOADER ---
+        async function loadFile(url) {
             try {
-                showStatus(`Loading PDF: ${url}`, 'info');
-                
-                // Check if PDF.js is available
-                if (typeof pdfjsLib === 'undefined') {
-                    throw new Error('PDF.js library not loaded');
-                }
-                
-                // Test if file URL is accessible first
+                showStatus(`Loading file: ${url}`, 'info');
+
                 const response = await fetch(url);
                 if (!response.ok) {
-                    throw new Error(`PDF file not accessible: ${response.status} ${response.statusText}`);
+                    throw new Error(`File not accessible: ${response.status} ${response.statusText}`);
                 }
-                
-                showStatus('PDF file accessible, loading...', 'info');
-                
-                const loadingTask = pdfjsLib.getDocument(url);
-                pdfDoc = await loadingTask.promise;
-                totalPages = pdfDoc.numPages;
-                currentPage = 1;
-                
-                showStatus(`PDF loaded successfully: ${totalPages} pages`, 'success');
-                updatePageInfo();
-                renderPage();
-                
+
+                const contentType = response.headers.get("Content-Type") || "";
+
+                if (url.endsWith(".pdf") || contentType.includes("pdf")) {
+                    await loadPDF(url);
+                } else if (url.match(/\.(jpg|jpeg|png|gif)$/i) || contentType.startsWith("image/")) {
+                    loadImage(url);
+                } else if (url.endsWith(".csv") || contentType.includes("csv") || contentType.includes("text/csv")) {
+                    const text = await response.text();
+                    loadCSV(text);
+                } else {
+                    throw new Error("Unsupported file type");
+                }
+
             } catch (error) {
-                console.error('PDF loading failed:', error);
-                showStatus(`Failed to load PDF: ${error.message}`, 'error');
+                console.error("File load failed:", error);
+                showStatus(`Failed to load file: ${error.message}`, 'error');
             }
+        }
+
+        // --- PDF HANDLING ---
+        async function loadPDF(url) {
+            document.getElementById("csvContainer").innerHTML = "";
+            const loadingTask = pdfjsLib.getDocument(url);
+            pdfDoc = await loadingTask.promise;
+            totalPages = pdfDoc.numPages;
+            currentPage = 1;
+            showStatus(`PDF loaded successfully: ${totalPages} pages`, 'success');
+            updatePageInfo();
+            renderPage();
         }
         
         async function renderPage() {
             if (!pdfDoc) return;
+            const page = await pdfDoc.getPage(currentPage);
+            const canvas = document.getElementById('pdfCanvas');
+            const ctx = canvas.getContext('2d');
             
-            try {
-                const page = await pdfDoc.getPage(currentPage);
-                const canvas = document.getElementById('pdfCanvas');
-                const ctx = canvas.getContext('2d');
-                
-                const viewport = page.getViewport({ scale: 1 });
-                const scaleX = canvas.width / viewport.width;
-                const scaleY = canvas.height / viewport.height;
-                const scale = Math.min(scaleX, scaleY, 1.5);
-                const scaledViewport = page.getViewport({ scale });
-                
-                canvas.width = scaledViewport.width;
-                canvas.height = scaledViewport.height;
-                
-                await page.render({ canvasContext: ctx, viewport: scaledViewport }).promise;
-                showStatus(`Rendered page ${currentPage}/${totalPages}`, 'success');
-                
-            } catch (error) {
-                console.error('Page rendering failed:', error);
-                showStatus(`Failed to render page: ${error.message}`, 'error');
-            }
+            const viewport = page.getViewport({ scale: 1 });
+            const scaleX = canvas.width / viewport.width;
+            const scaleY = canvas.height / viewport.height;
+            const scale = Math.min(scaleX, scaleY, 1.5);
+            const scaledViewport = page.getViewport({ scale });
+            
+            canvas.width = scaledViewport.width;
+            canvas.height = scaledViewport.height;
+            
+            await page.render({ canvasContext: ctx, viewport: scaledViewport }).promise;
+            showStatus(`Rendered page ${currentPage}/${totalPages}`, 'success');
         }
         
         function updatePageInfo() {
@@ -169,16 +183,51 @@
                 renderPage();
             }
         }
-        
+
+        // --- IMAGE HANDLING ---
+        function loadImage(url) {
+            pdfDoc = null; // clear PDF state
+            document.getElementById("csvContainer").innerHTML = "";
+            const canvas = document.getElementById("pdfCanvas");
+            const ctx = canvas.getContext("2d");
+            const img = new Image();
+            img.onload = () => {
+                canvas.width = img.width;
+                canvas.height = img.height;
+                ctx.drawImage(img, 0, 0);
+                showStatus(`Image loaded: ${url}`, "success");
+            };
+            img.src = url;
+        }
+
+        // --- CSV HANDLING ---
+        function loadCSV(text) {
+            pdfDoc = null; // clear PDF state
+            const canvas = document.getElementById("pdfCanvas");
+            const ctx = canvas.getContext("2d");
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const rows = text.trim().split("\n").map(r => r.split(","));
+            let html = "<table>";
+            rows.forEach(row => {
+                html += "<tr>" + row.map(col => `<td>${col}</td>`).join("") + "</tr>";
+            });
+            html += "</table>";
+
+            document.getElementById("csvContainer").innerHTML = html;
+            showStatus("CSV loaded successfully", "success");
+        }
+
         function clearCanvas() {
             const canvas = document.getElementById('pdfCanvas');
             const ctx = canvas.getContext('2d');
             ctx.clearRect(0, 0, canvas.width, canvas.height);
+            document.getElementById("csvContainer").innerHTML = "";
             showStatus('Canvas cleared', 'info');
         }
         
         // Initialize
-        showStatus('PDF.js test page ready. Click a button to load a PDF.', 'info');
+        showStatus('File viewer ready. Click a button to load a file.', 'info');
     </script>
 </body>
 </html>
