@@ -218,21 +218,6 @@ class RuralClassroom {
         document.getElementById('slideDisplay')?.addEventListener('dblclick', () => this.toggleFullscreen());
         window.addEventListener('online', () => this.handleOnline());
         window.addEventListener('offline', () => this.handleOffline());
-
-        // Responsive: re-render PDF and reposition overlay on resize (debounced)
-        let resizeTimeout = null;
-        window.addEventListener('resize', () => {
-            if (resizeTimeout) clearTimeout(resizeTimeout);
-            resizeTimeout = setTimeout(() => {
-                this.renderCurrentPage();
-                this.resizeCanvas();
-                const slideImage = document.getElementById('slideImage');
-                if (slideImage && slideImage.style.display !== 'none' && slideImage.naturalWidth) {
-                    this.sizeAndPositionImage(slideImage);
-                    this.positionAnnotationOverlay(slideImage.width, slideImage.height);
-                }
-            }, 100);
-        });
         document.addEventListener('keydown', (e) => this.handleKeyboard(e));
 
         console.log('✅ Event listeners configured with teacher broadcasting support');
@@ -1256,12 +1241,8 @@ class RuralClassroom {
         const pdfCanvas = document.getElementById('pdfCanvas');
         const slideImage = document.getElementById('slideImage');
         if (pdfCanvas) pdfCanvas.style.display = 'none';
-        // Show and center image
+        // Show image
         if (slideImage) {
-            slideImage.onload = () => {
-                this.sizeAndPositionImage(slideImage);
-                this.positionAnnotationOverlay(slideImage.width, slideImage.height);
-            };
             slideImage.src = fileURL;
             slideImage.style.display = 'block';
         }
@@ -1292,9 +1273,8 @@ class RuralClassroom {
                 return;
             }
             
-            const containerRect = slideDisplay.getBoundingClientRect();
-            const containerWidth = Math.max(0, containerRect.width);
-            const containerHeight = Math.max(0, containerRect.height);
+            const containerWidth = slideDisplay.offsetWidth - 40;
+            const containerHeight = slideDisplay.offsetHeight - 40;
             
             console.log(`📐 Container size: ${containerWidth}x${containerHeight}`);
             
@@ -1306,22 +1286,11 @@ class RuralClassroom {
 
             canvas.width = scaledViewport.width;
             canvas.height = scaledViewport.height;
-            canvas.style.width = scaledViewport.width + 'px';
-            canvas.style.height = scaledViewport.height + 'px';
-
-            // Center the PDF canvas within slideDisplay
-            const left = Math.max(0, (containerWidth - scaledViewport.width) / 2);
-            const top = Math.max(0, (containerHeight - scaledViewport.height) / 2);
-            canvas.style.left = left + 'px';
-            canvas.style.top = top + 'px';
             
             console.log(`📄 Rendering page ${this.currentSlide}/${this.totalSlides} at scale ${scale}`);
             
             await page.render({ canvasContext: ctx, viewport: scaledViewport }).promise;
             console.log(`✅ Rendered page ${this.currentSlide}/${this.totalSlides}`);
-
-            // Align annotation overlay with rendered PDF area
-            this.positionAnnotationOverlay(scaledViewport.width, scaledViewport.height);
             
         } catch (error) {
             console.error('❌ Page rendering failed:', error);
@@ -1379,60 +1348,22 @@ class RuralClassroom {
 
     resizeCanvas() {
         if (!this.canvas) return;
-        const pdfCanvas = document.getElementById('pdfCanvas');
-        if (!pdfCanvas) return;
-        const targetWidth = pdfCanvas.width;
-        const targetHeight = pdfCanvas.height;
-        this.positionAnnotationOverlay(targetWidth, targetHeight);
-        this.resetCanvasState();
-    }
-
-    positionAnnotationOverlay(targetWidth, targetHeight) {
-        if (!this.canvas) return;
         const slideDisplay = document.getElementById('slideDisplay');
-        if (!slideDisplay) return;
-        const containerRect = slideDisplay.getBoundingClientRect();
-        const left = Math.max(0, (containerRect.width - targetWidth) / 2);
-        const top = Math.max(0, (containerRect.height - targetHeight) / 2);
-        // Size to match PDF canvas
-        this.canvas.width = targetWidth;
-        this.canvas.height = targetHeight;
-        this.canvas.style.width = targetWidth + 'px';
-        this.canvas.style.height = targetHeight + 'px';
-        // Position centered within container
-        this.canvas.style.left = left + 'px';
-        this.canvas.style.top = top + 'px';
-        // Redraw existing annotation for current slide if present
-        if (this.annotations.has(this.currentSlide)) {
-            const annotationData = this.annotations.get(this.currentSlide);
-            this.displayAnnotation(annotationData);
-        } else if (this.ctx) {
-            this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        const newWidth = slideDisplay?.offsetWidth || this.canvas.width;
+        const newHeight = slideDisplay?.offsetHeight || this.canvas.height;
+
+        if (this.canvas.width !== newWidth || this.canvas.height !== newHeight) {
+            this.canvas.width = newWidth;
+            this.canvas.height = newHeight;
+            this.canvas.style.width = newWidth + 'px';
+            this.canvas.style.height = newHeight + 'px';
+            if (this.annotations.has(this.currentSlide)) {
+                const annotationData = this.annotations.get(this.currentSlide);
+                this.displayAnnotation(annotationData);
+            }
+            console.log('📐 Canvas resized:', newWidth, 'x', newHeight);
         }
-        console.log('📌 Overlay positioned at', left, top, 'size', targetWidth, 'x', targetHeight);
-    }
-
-    sizeAndPositionImage(imgElement) {
-        const slideDisplay = document.getElementById('slideDisplay');
-        if (!slideDisplay || !imgElement || !imgElement.naturalWidth || !imgElement.naturalHeight) return;
-        const containerRect = slideDisplay.getBoundingClientRect();
-        const containerWidth = Math.max(0, containerRect.width);
-        const containerHeight = Math.max(0, containerRect.height);
-        const scaleX = containerWidth / imgElement.naturalWidth;
-        const scaleY = containerHeight / imgElement.naturalHeight;
-        const scale = Math.min(scaleX, scaleY, 2);
-        const targetWidth = Math.floor(imgElement.naturalWidth * scale);
-        const targetHeight = Math.floor(imgElement.naturalHeight * scale);
-        const left = Math.max(0, (containerWidth - targetWidth) / 2);
-        const top = Math.max(0, (containerHeight - targetHeight) / 2);
-        imgElement.style.width = targetWidth + 'px';
-        imgElement.style.height = targetHeight + 'px';
-        imgElement.style.left = left + 'px';
-        imgElement.style.top = top + 'px';
-        // Keep track of current visual size for overlay sync
-        imgElement.width = targetWidth;
-        imgElement.height = targetHeight;
-        console.log('🖼️ Image positioned at', left, top, 'size', targetWidth, 'x', targetHeight);
+        this.resetCanvasState();
     }
 
     updateSlideDisplay(slideNum = null) {
