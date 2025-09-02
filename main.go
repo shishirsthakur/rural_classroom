@@ -71,6 +71,9 @@ type Room struct {
 	SlideImages    []string
 	AnnotationData map[int]string
 	mu             sync.RWMutex
+	LastFileURL    string
+	LastFileType   string
+	Started        bool
 }
 
 type Message struct {
@@ -419,11 +422,16 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 			},
 			Timestamp: time.Now(),
 		}
-		room.mu.RLock()
-		for _, peer := range room.Peers {
-			peer.Conn.WriteJSON(broadcastMessage)
+		room.mu.Lock()
+		room.LastFileURL = fileURL
+		room.LastFileType = fileExt
+		if room.AnnotationData == nil {
+			room.AnnotationData = make(map[int]string)
 		}
-		room.mu.RUnlock()
+		for _, peer := range room.Peers {
+			_ = peer.Conn.WriteJSON(broadcastMessage)
+		}
+		room.mu.Unlock()
 	}
 	roomsMu.RUnlock()
 
@@ -508,6 +516,14 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 					}
 					_ = peer.Conn.WriteJSON(teacherBroadcastMsg)
 				}
+				// Send room state snapshot to late joiner
+				state := map[string]any{
+					"currentSlide":   room.CurrentSlide,
+					"annotationData": room.AnnotationData,
+					"fileURL":        room.LastFileURL,
+					"fileType":       room.LastFileType,
+				}
+				_ = peer.Conn.WriteJSON(Message{Type: "room-state", Role: "system", Data: state, Timestamp: time.Now()})
 				room.mu.RUnlock()
 			}
 			broadcastPeerList(room)
@@ -658,6 +674,7 @@ func main() {
 	api.HandleFunc("/auth/login", handleLogin).Methods("POST", "OPTIONS")
 	api.HandleFunc("/auth/logout", handleLogout).Methods("POST", "OPTIONS")
 	api.HandleFunc("/me", handleMe).Methods("GET", "OPTIONS")
+	api.HandleFunc("/class/start", handleStartClass).Methods("POST", "OPTIONS")
 	api.Handle("/classes", authRequired(http.HandlerFunc(handleGetClasses))).Methods("GET", "OPTIONS")
 	api.Handle("/slides/upload", authRequired(http.HandlerFunc(handleSlideUpload))).Methods("POST", "OPTIONS")
 
@@ -706,4 +723,32 @@ func serveTestPDF(w http.ResponseWriter, r *http.Request) {
 func handleGetClasses(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode([]any{})
+}
+
+func handleStartClass(w http.ResponseWriter, r *http.Request) {
+	u, err := currentUser(r)
+	if err != nil || u.Role != "teacher" {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	roomID := "main-classroom"
+	roomsMu.Lock()
+	room, exists := rooms[roomID]
+	if !exists {
+		room = &Room{
+			ID:             roomID,
+			Peers:          make(map[string]*Peer),
+			CurrentSlide:   1,
+			SlideImages:    []string{},
+			AnnotationData: make(map[int]string),
+		}
+		rooms[roomID] = room
+	}
+	room.mu.Lock()
+	room.Started = true
+	room.mu.Unlock()
+	roomsMu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 }
