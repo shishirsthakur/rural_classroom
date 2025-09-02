@@ -39,6 +39,9 @@ class RuralClassroom {
         this.isDrawing = false;
         this.pdfDoc = null;
 
+        // Manage slide assets announced in chat
+        this.uploadedSlideUrls = [];
+
         // Audio / WebRTC
         this.teacherBroadcasting = false;  // teacher broadcasting status
         this.studentMicEnabled = false;    // student mic-on status
@@ -216,6 +219,8 @@ class RuralClassroom {
         document.getElementById('volumeBtn')?.addEventListener('click', () => this.toggleVolume());
         document.getElementById('progressBar')?.addEventListener('click', (e) => this.seekTo(e));
         document.getElementById('slideDisplay')?.addEventListener('dblclick', () => this.toggleFullscreen());
+        document.getElementById('toggleChatBtn')?.addEventListener('click', () => this.toggleChat());
+        document.getElementById('downloadSlidesBtn')?.addEventListener('click', () => this.downloadAllSlides());
         window.addEventListener('online', () => this.handleOnline());
         window.addEventListener('offline', () => this.handleOffline());
 
@@ -616,6 +621,10 @@ class RuralClassroom {
                     this.loadImageDirect(fileURL);
                 }
                 this.addChatMessage('System', `${fileName} loaded`, 'system');
+                // Track uploaded slide URLs for bulk download
+                if (fileURL) {
+                    this.uploadedSlideUrls.push(fileURL);
+                }
                 break;
             }
             case 'teacher-broadcast-status': {
@@ -1173,6 +1182,38 @@ class RuralClassroom {
         }
     }
 
+    // --- Chat sidebar controls ---
+    toggleChat() {
+        const root = document.querySelector('.app-container');
+        if (!root) return;
+        root.classList.toggle('chat-collapsed');
+        // Re-render to adapt to new available width/height
+        this.renderCurrentPage();
+        const slideImage = document.getElementById('slideImage');
+        if (slideImage && slideImage.style.display !== 'none' && slideImage.naturalWidth) {
+            this.sizeAndPositionImage(slideImage);
+            this.positionAnnotationOverlay(slideImage.width, slideImage.height, true);
+        }
+    }
+
+    async downloadAllSlides() {
+        if (!this.uploadedSlideUrls || this.uploadedSlideUrls.length === 0) {
+            this.addChatMessage('System', 'No slides to download yet.', 'system');
+            return;
+        }
+        // For simplicity, trigger downloads one by one
+        for (const url of this.uploadedSlideUrls) {
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = '';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            await new Promise(r => setTimeout(r, 150));
+        }
+        this.addChatMessage('System', `Started downloads for ${this.uploadedSlideUrls.length} file(s).`, 'system');
+    }
+
     handleConnectionError() {
         const joinBtn = document.getElementById('joinBtn');
         if (!joinBtn) return;
@@ -1295,6 +1336,13 @@ class RuralClassroom {
             const containerRect = slideDisplay.getBoundingClientRect();
             const containerWidth = Math.max(0, containerRect.width);
             const containerHeight = Math.max(0, containerRect.height);
+
+            // If layout not ready yet, retry shortly
+            if (containerWidth < 20 || containerHeight < 20) {
+                console.log('⏳ Slide container not laid out yet, retrying render...');
+                setTimeout(() => this.renderCurrentPage(), 60);
+                return;
+            }
             
             console.log(`📐 Container size: ${containerWidth}x${containerHeight}`);
             

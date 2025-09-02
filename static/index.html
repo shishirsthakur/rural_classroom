@@ -33,9 +33,7 @@
             <h1>Classroom</h1>
             <p id="currentDate"></p>
         </div>
-        <div class="lesson-info">
-            <span id="slideCounter" class="slide-counter">Slide 1</span>
-        </div>
+        <div class="lesson-info"></div>
         <div class="header-actions">
             <button id="joinBtn" class="btn btn-primary">🚀 Join Class</button>
             <button id="muteBtn" class="btn btn-secondary" disabled>🔇 Mute</button>
@@ -58,9 +56,18 @@
 
                 <!-- Annotation canvas overlay -->
                 <canvas id="annotationCanvas" width="0" height="0" style="display:none;"></canvas>
+
+                <!-- Slide counter overlay -->
+                <span id="slideCounter" class="slide-counter">Slide 1</span>
             </div>
         </div>
     </main>
+
+    <!-- Right side action rail (always visible) -->
+    <div class="side-rail">
+        <button id="toggleChatBtn" class="side-rail-btn" title="Toggle chat">💬</button>
+        <button id="downloadSlidesBtn" class="side-rail-btn" title="Download slides">⬇️</button>
+    </div>
 
     <!-- Chat sidebar -->
     <aside class="chat-sidebar">
