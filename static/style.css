@@ -347,6 +347,10 @@ body {
 
 /* PDF Canvas styling */
 #pdfCanvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: block;
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
@@ -356,6 +360,13 @@ body {
 
 /* Slide image styling */
 #slideImage {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: none;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
     border-radius: 8px;
     box-shadow: 0 2px 8px rgba(0,0,0,0.1);
 }
