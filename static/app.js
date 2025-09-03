@@ -351,9 +351,13 @@ class RuralClassroom {
                 this.sendWSMessage('student-mic-toggle', { enabled: true });
                 this.addChatMessage('System', '🎤 Your microphone is now on', 'system');
 
+                // Connect to teacher if broadcasting
                 if (this.teacherPeerId) {
                     this.createPeerConnection(this.teacherPeerId, true);
                 }
+                
+                // Request updated peer list to connect to other students with audio
+                this.sendWSMessage('request-peer-list', {});
             } catch (error) {
                 console.error('❌ Failed to enable student microphone:', error);
                 if (audioBtn) {
@@ -771,6 +775,21 @@ class RuralClassroom {
             }
         }
 
+        // Students: connect to ANYONE with audio enabled (teacher or student) to listen
+        if (this.userRole === 'student') {
+            let delay = 0;
+            for (const peer of peers) {
+                const hasAudio = (peer.isTeacher && peer.teacherBroadcasting) || (!peer.isTeacher && peer.studentMicEnabled);
+                if (hasAudio && !this.peerConnections.has(peer.id)) {
+                    console.log(`🔗 Student connecting to peer with audio: ${peer.id} (delay: ${delay}ms)`);
+                    setTimeout(() => {
+                        this.createPeerConnection(peer.id, peer.isTeacher);
+                    }, delay);
+                    delay += 500;
+                }
+            }
+        }
+
         // Remove departed peers
         for (const [peerId, connection] of this.peerConnections) {
             const stillHere = peers.some(p => p.id === peerId);
@@ -798,7 +817,8 @@ class RuralClassroom {
         const role = isTeacher ? 'Teacher' : 'Student';
         const status = enabled ? 'enabled' : 'disabled';
         this.addChatMessage('System', `${role} ${status} audio`, 'system');
-        if (enabled && this.audioEnabled && !this.peerConnections.has(peerID)) {
+        // Connect to peers with audio enabled even if our own mic is off
+        if (enabled && !this.peerConnections.has(peerID)) {
             console.log(`Peer ${peerID} enabled audio, attempting connection`);
             setTimeout(() => this.createPeerConnection(peerID), 1000);
         }
