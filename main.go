@@ -665,11 +665,11 @@ func main() {
 	r.Handle("/classroom", authRequired(http.HandlerFunc(servePWA))).Methods("GET")
 	r.HandleFunc("/test-pdf", serveTestPDF).Methods("GET")
 
-	// Service worker/manifest if you use them
+	// Service worker/manifest
 	r.HandleFunc("/manifest.json", serveManifest).Methods("GET")
 	r.HandleFunc("/sw.js", serveServiceWorker).Methods("GET")
 
-	// API
+	// API functions
 	api := r.PathPrefix("/api").Subrouter()
 	api.HandleFunc("/auth/login", handleLogin).Methods("POST", "OPTIONS")
 	api.HandleFunc("/auth/logout", handleLogout).Methods("POST", "OPTIONS")
@@ -707,12 +707,12 @@ func serveDashboard(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, "static/dashboard.html")
 }
 
-// Classroom UI page (keep your existing HTML by placing it into static/index.html)
+// Classroom UI page
 func servePWA(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, "static/index.html")
 }
 
-// --- Stubs to keep build working (replace with your existing implementations) ---
+// --- Stubs to keep build working
 func serveManifest(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, "static/manifest.json")
 }

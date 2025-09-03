@@ -26,7 +26,15 @@
 <!-- Offline banner -->
 <div id="offlineIndicator" class="offline-indicator">You are offline. Some features may not work.</div>
 
-<div class="app-container">
+<!-- Rotate notice for mobile portrait -->
+<div id="rotateNotice" style="display:none;position:fixed;inset:0;z-index:3000;background:#fff;color:#333;align-items:center;justify-content:center;text-align:center;padding:24px;">
+    <div>
+        <div style="font-size:48px;">📱↪️</div>
+        <div style="margin-top:12px;font-size:16px;">Please rotate your device to landscape for the best classroom experience.</div>
+    </div>
+    </div>
+
+<div class="app-container chat-collapsed">
     <!-- Header -->
     <header class="header">
         <div class="class-info">
@@ -161,5 +169,54 @@
 
 <!-- App logic -->
 <script src="/static/app.js"></script>
+<script>
+    (function(){
+        const notice = document.getElementById('rotateNotice');
+        const app = document.querySelector('.app-container');
+        const slideDisplay = document.getElementById('slideDisplay');
+        let wantFullscreen = false;
+        function isMobile(){
+            return /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (window.innerWidth <= 768);
+        }
+        function requestFs(target){
+            const el = target || app || document.documentElement;
+            const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+            if (req) return req.call(el).catch(()=>{});
+        }
+        function updateOrientationPrompt(){
+            const portrait = window.matchMedia('(orientation: portrait)').matches;
+            if (isMobile() && portrait) {
+                if (notice) notice.style.display = 'flex';
+                if (app) app.style.display = 'none';
+                // Exit fullscreen in portrait if active
+                const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+                if (document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement) {
+                    if (exit) exit.call(document).catch(()=>{});
+                }
+                wantFullscreen = false;
+            } else {
+                if (notice) notice.style.display = 'none';
+                if (app) app.style.display = 'grid';
+                // On mobile landscape, mark desire to enter fullscreen (may require gesture)
+                if (isMobile() && !portrait && !(document.fullscreenElement||document.webkitFullscreenElement||document.msFullscreenElement)) {
+                    wantFullscreen = true;
+                }
+            }
+        }
+        // On first user gesture after rotate, attempt fullscreen on the whole app
+        function tryFullscreenOnGesture(){
+            if (!wantFullscreen) return;
+            wantFullscreen = false;
+            requestFs(app || slideDisplay);
+        }
+        window.addEventListener('orientationchange', updateOrientationPrompt);
+        window.addEventListener('resize', updateOrientationPrompt);
+        document.addEventListener('DOMContentLoaded', updateOrientationPrompt);
+        // Gesture hooks for browsers requiring user activation
+        window.addEventListener('touchend', tryFullscreenOnGesture, { passive: true });
+        window.addEventListener('click', tryFullscreenOnGesture, { passive: true });
+        updateOrientationPrompt();
+    })();
+    </script>
 </body>
 </html>
