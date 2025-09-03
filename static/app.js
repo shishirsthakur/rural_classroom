@@ -771,20 +771,6 @@ class RuralClassroom {
             }
         }
 
-        // Student mesh: connect to other students with mic on so they can hear each other
-        if (this.userRole === 'student') {
-            let delay = 0;
-            for (const peer of peers) {
-                if (!peer.isTeacher && peer.studentMicEnabled && !this.peerConnections.has(peer.id)) {
-                    console.log(`🔗 Student connecting to another student with mic on: ${peer.id} (delay: ${delay}ms)`);
-                    setTimeout(() => {
-                        this.createPeerConnection(peer.id);
-                    }, delay);
-                    delay += 500;
-                }
-            }
-        }
-
         // Remove departed peers
         for (const [peerId, connection] of this.peerConnections) {
             const stillHere = peers.some(p => p.id === peerId);
@@ -812,8 +798,7 @@ class RuralClassroom {
         const role = isTeacher ? 'Teacher' : 'Student';
         const status = enabled ? 'enabled' : 'disabled';
         this.addChatMessage('System', `${role} ${status} audio`, 'system');
-        // Connect to peers with audio enabled even if our own mic is off
-        if (enabled && !this.peerConnections.has(peerID)) {
+        if (enabled && this.audioEnabled && !this.peerConnections.has(peerID)) {
             console.log(`Peer ${peerID} enabled audio, attempting connection`);
             setTimeout(() => this.createPeerConnection(peerID), 1000);
         }
