@@ -586,8 +586,6 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			handleWebRTCAnswer(room, peer, msg.Data)
 		case "webrtc-ice-candidate":
 			handleWebRTCIceCandidate(room, peer, msg.Data)
-		case "request-peer-list":
-			broadcastPeerList(room)
 		default:
 			broadcastToRoom(room, msg)
 		}
