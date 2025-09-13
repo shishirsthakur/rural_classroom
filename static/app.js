@@ -729,16 +729,6 @@ class RuralClassroom {
             }
         }
 
-<<<<<<< HEAD
-        // Student mesh: connect to other students with mic on so they can hear each other
-        if (this.userRole === 'student') {
-            let delay = 0;
-            for (const peer of peers) {
-                if (!peer.isTeacher && peer.studentMicEnabled && !this.peerConnections.has(peer.id)) {
-                    console.log(`🔗 Student connecting to another student with mic on: ${peer.id} (delay: ${delay}ms)`);
-                    setTimeout(() => {
-                        this.createPeerConnection(peer.id);
-=======
         // Students: connect to ANYONE with audio enabled (teacher or student) to listen
         if (this.userRole === 'student') {
             let delay = 0;
@@ -748,7 +738,6 @@ class RuralClassroom {
                     console.log(`🔗 Student connecting to peer with audio: ${peer.id} (delay: ${delay}ms)`);
                     setTimeout(() => {
                         this.createPeerConnection(peer.id, peer.isTeacher);
->>>>>>> parent of 324be6e (Revert "audio fix frfr")
                     }, delay);
                     delay += 500;
                 }
@@ -1160,7 +1149,11 @@ class RuralClassroom {
       <div class="message-text">${this.escapeHtml(text)}</div>
     `;
         chatMessages.appendChild(messageDiv);
-        chatMessages.scrollTop = chatMessages.scrollHeight;
+        
+        // Smooth scroll to bottom
+        setTimeout(() => {
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }, 10);
 
         // cap at 100 messages
         while (chatMessages.children.length > 100) {
