@@ -193,7 +193,6 @@ body {
     position: relative;
     z-index: 50;
     transition: width 0.25s ease, transform 0.25s ease;
-    min-height: 0; /* allow inner flex children to scroll */
 }
 .app-container.chat-collapsed { grid-template-columns: 1fr 0px 44px; }
 .app-container.chat-collapsed .chat-sidebar { display: none; }
@@ -275,8 +274,6 @@ body {
 .chat-messages {
     flex: 1;
     overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior: contain;
     padding: 16px;
     background: #fafafa;
 }
