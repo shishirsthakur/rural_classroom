@@ -230,20 +230,7 @@ class RuralClassroom {
         document.getElementById('volumeSlider')?.addEventListener('input', (e) => this.updateVolume(e.target.value));
         document.getElementById('volumeBtn')?.addEventListener('click', () => this.toggleVolume());
         document.getElementById('progressBar')?.addEventListener('click', (e) => this.seekTo(e));
-        const slideDisplayEl = document.getElementById('slideDisplay');
-        slideDisplayEl?.addEventListener('dblclick', () => this.toggleFullscreen());
-        // Mobile double-tap support
-        if (slideDisplayEl) {
-            let lastTap = 0;
-            slideDisplayEl.addEventListener('touchend', (e) => {
-                const now = Date.now();
-                if (now - lastTap < 350) {
-                    e.preventDefault();
-                    this.toggleFullscreen();
-                }
-                lastTap = now;
-            });
-        }
+        document.getElementById('slideDisplay')?.addEventListener('dblclick', () => this.toggleFullscreen());
         document.getElementById('toggleChatBtn')?.addEventListener('click', () => this.toggleChat());
         document.getElementById('downloadSlidesBtn')?.addEventListener('click', () => this.downloadAllSlides());
         window.addEventListener('online', () => this.handleOnline());
@@ -1152,12 +1139,6 @@ class RuralClassroom {
         const ok = await this.startClass();
         if (ok) {
             await this.joinClass();
-            const startBtn = document.getElementById('startClassBtn');
-            if (startBtn) {
-                startBtn.textContent = '✅ Connected';
-                startBtn.classList.add('connected');
-                startBtn.disabled = true;
-            }
         }
     }
 
@@ -1181,15 +1162,6 @@ class RuralClassroom {
                 clearTimeout(connectionTimeout);
                 console.log('✅ WebSocket connected');
                 this.isConnected = true;
-                // Reflect connection state immediately on teacher's Start button
-                if (this.userRole === 'teacher') {
-                    const startBtn = document.getElementById('startClassBtn');
-                    if (startBtn) {
-                        startBtn.textContent = '✅ Connected';
-                        startBtn.classList.add('connected');
-                        startBtn.disabled = true;
-                    }
-                }
                 // Client still sends role for UI, server enforces session role anyway
                 this.sendWSMessage('join', { role: this.userRole });
                 resolve();
@@ -1284,15 +1256,6 @@ class RuralClassroom {
             joinBtn.textContent = '✅ Connected';
             joinBtn.classList.add('connected');
         }
-        // If teacher, reflect connection on Start Class button too
-        if (this.userRole === 'teacher') {
-            const startBtn = document.getElementById('startClassBtn');
-            if (startBtn) {
-                startBtn.textContent = '✅ Connected';
-                startBtn.classList.add('connected');
-                startBtn.disabled = true;
-            }
-        }
         if (muteBtn) muteBtn.disabled = false;
         if (messageInput) messageInput.disabled = false;
         if (sendBtn) sendBtn.disabled = false;
@@ -1324,15 +1287,8 @@ class RuralClassroom {
     // --- Chat sidebar controls ---
     toggleChat() {
         const root = document.querySelector('.app-container');
-        const slideDisplay = document.getElementById('slideDisplay');
         if (!root) return;
-        const wasCollapsed = root.classList.contains('chat-collapsed');
         root.classList.toggle('chat-collapsed');
-        const isNowOpen = !root.classList.contains('chat-collapsed');
-        // If chat is opening while in fullscreen, ensure slide-only mode is disabled
-        if (isNowOpen && slideDisplay && slideDisplay.classList.contains('fullscreen-mode')) {
-            slideDisplay.classList.remove('fullscreen-mode');
-        }
         // Re-render to adapt to new available width/height
         this.renderCurrentPage();
         const slideImage = document.getElementById('slideImage');
@@ -1810,52 +1766,28 @@ class RuralClassroom {
 
     toggleFullscreen() {
         const slideDisplay = document.getElementById('slideDisplay');
-        const appContainer = document.querySelector('.app-container');
-        if (!slideDisplay || !appContainer) return;
-        const reqFs = (el) => {
-            if (el.requestFullscreen) return el.requestFullscreen();
-            if (el.webkitRequestFullscreen) return el.webkitRequestFullscreen();
-            if (el.msRequestFullscreen) return el.msRequestFullscreen();
-            return Promise.reject(new Error('Fullscreen API not supported'));
-        };
-        const exitFs = () => {
-            if (document.exitFullscreen) return document.exitFullscreen();
-            if (document.webkitExitFullscreen) return document.webkitExitFullscreen();
-            if (document.msExitFullscreen) return document.msExitFullscreen();
-        };
-        if (!document.fullscreenElement && !document.webkitFullscreenElement && !document.msFullscreenElement) {
-            // Enter fullscreen with full app (slides + chat)
-            slideDisplay.classList.remove('fullscreen-mode');
-            reqFs(appContainer).catch(err => {
-                console.log('Error attempting to enable fullscreen:', err);
-                // Fallback: try the slide area
-                return reqFs(slideDisplay).catch(() => {});
-            });
-            return;
-        }
-        // Already in fullscreen: toggle slide-only mode while staying in fullscreen
-        if (slideDisplay.classList.contains('fullscreen-mode')) {
-            slideDisplay.classList.remove('fullscreen-mode');
-        } else {
+        if (!slideDisplay) return;
+        if (!document.fullscreenElement) {
             slideDisplay.classList.add('fullscreen-mode');
+            slideDisplay.requestFullscreen().catch(err => {
+                console.log('Error attempting to enable fullscreen:', err);
+                slideDisplay.classList.remove('fullscreen-mode');
+            });
+        } else {
+            slideDisplay.classList.remove('fullscreen-mode');
+            document.exitFullscreen();
         }
     }
 
     handleFullscreenChange() {
         const slideDisplay = document.getElementById('slideDisplay');
         if (!slideDisplay) return;
-        const isFs = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
-        if (isFs) {
+        if (document.fullscreenElement) {
             this.isFullscreen = true;
-            // On mobile, hide header/footer while in fullscreen
-            if (/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth <= 768) {
-                document.body.classList.add('mobile-fs');
-            }
             console.log('📺 Entered fullscreen mode');
         } else {
             this.isFullscreen = false;
             slideDisplay.classList.remove('fullscreen-mode');
-            document.body.classList.remove('mobile-fs');
             console.log('📺 Exited fullscreen mode');
         }
     }
