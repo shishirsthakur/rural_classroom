@@ -193,6 +193,8 @@ body {
     position: relative;
     z-index: 50;
     transition: width 0.25s ease, transform 0.25s ease;
+    height: 100%;
+    overflow: hidden;
 }
 .app-container.chat-collapsed { grid-template-columns: 1fr 0px 44px; }
 .app-container.chat-collapsed .chat-sidebar { display: none; }
@@ -277,8 +279,7 @@ body {
     overflow-x: hidden;
     padding: 16px;
     background: #fafafa;
-    max-height: calc(100vh - 200px);
-    min-height: 200px;
+    height: 0; /* Force flex item to respect container height */
 }
 
 .chat-messages::-webkit-scrollbar {
