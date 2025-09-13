@@ -326,9 +326,13 @@ class RuralClassroom {
                 this.sendWSMessage('student-mic-toggle', { enabled: true });
                 this.addChatMessage('System', '🎤 Your microphone is now on', 'system');
 
+                // Connect to teacher if broadcasting
                 if (this.teacherPeerId) {
                     this.createPeerConnection(this.teacherPeerId, true);
                 }
+                
+                // Request updated peer list to connect to other students with audio
+                this.sendWSMessage('request-peer-list', {});
             } catch (error) {
                 console.error('❌ Failed to enable student microphone:', error);
                 if (audioBtn) {
@@ -725,6 +729,7 @@ class RuralClassroom {
             }
         }
 
+<<<<<<< HEAD
         // Student mesh: connect to other students with mic on so they can hear each other
         if (this.userRole === 'student') {
             let delay = 0;
@@ -733,6 +738,17 @@ class RuralClassroom {
                     console.log(`🔗 Student connecting to another student with mic on: ${peer.id} (delay: ${delay}ms)`);
                     setTimeout(() => {
                         this.createPeerConnection(peer.id);
+=======
+        // Students: connect to ANYONE with audio enabled (teacher or student) to listen
+        if (this.userRole === 'student') {
+            let delay = 0;
+            for (const peer of peers) {
+                const hasAudio = (peer.isTeacher && peer.teacherBroadcasting) || (!peer.isTeacher && peer.studentMicEnabled);
+                if (hasAudio && !this.peerConnections.has(peer.id)) {
+                    console.log(`🔗 Student connecting to peer with audio: ${peer.id} (delay: ${delay}ms)`);
+                    setTimeout(() => {
+                        this.createPeerConnection(peer.id, peer.isTeacher);
+>>>>>>> parent of 324be6e (Revert "audio fix frfr")
                     }, delay);
                     delay += 500;
                 }
