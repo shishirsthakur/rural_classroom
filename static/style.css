@@ -65,6 +65,15 @@ body {
     gap: 12px;
 }
 
+/* Deployment-specific button visibility fixes */
+#joinBtn {
+    display: inline-flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    position: relative !important;
+    z-index: 999 !important;
+}
+
 /* Button Styles */
 .btn {
     padding: 8px 16px;
@@ -82,6 +91,8 @@ body {
 .btn-primary {
     background: #4285f4;
     color: white;
+    display: inline-flex !important;
+    visibility: visible !important;
 }
 
 .btn-primary:hover:not(:disabled) {
