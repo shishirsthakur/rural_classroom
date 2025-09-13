@@ -155,6 +155,9 @@ class RuralClassroom {
 
         // Role-specific button display
         const joinBtn = document.getElementById('joinBtn');
+        const endClassBtn = document.getElementById('endClassBtn');
+        const leaveClassBtn = document.getElementById('leaveClassBtn');
+        
         if (joinBtn) {
             if (this.userRole === 'teacher') {
                 joinBtn.textContent = '🎓 Start Class';
@@ -248,6 +251,8 @@ class RuralClassroom {
                 this.joinClass();
             }
         });
+        document.getElementById('endClassBtn')?.addEventListener('click', () => this.endClass());
+        document.getElementById('leaveClassBtn')?.addEventListener('click', () => this.leaveClass());
         document.getElementById('muteBtn')?.addEventListener('click', () => this.toggleMute());
         document.getElementById('playPauseBtn')?.addEventListener('click', () => this.togglePlayPause());
         document.getElementById('nextBtn')?.addEventListener('click', () => this.nextSlide());
@@ -734,6 +739,17 @@ class RuralClassroom {
                 this.handleAudioPermissionRequest(message.data);
                 break;
             }
+            case 'class-ended': {
+                this.addChatMessage('System', message.data.message, 'error');
+                this.clearClassroomState();
+                this.disconnectFromClass();
+                alert('Class has been ended by the teacher.');
+                break;
+            }
+            case 'student-left': {
+                this.addChatMessage('System', message.data.message, 'system');
+                break;
+            }
             case 'system': {
                 this.addChatMessage('System', message.data.message, 'system');
                 break;
@@ -1116,6 +1132,154 @@ class RuralClassroom {
         }
     }
 
+    // End class (teacher only)
+    endClass() {
+        if (this.userRole !== 'teacher') {
+            console.warn('Only teachers can end class');
+            return;
+        }
+        
+        const confirmed = confirm('Are you sure you want to end the class? This will disconnect all students.');
+        if (!confirmed) return;
+        
+        console.log('🛑 Teacher ending class...');
+        this.sendWSMessage('end-class', { reason: 'Teacher ended class' });
+        this.addChatMessage('System', '🛑 Ending class...', 'system');
+        
+        // Disconnect and reset UI
+        this.disconnectFromClass();
+    }
+
+    // Leave class (student only)
+    leaveClass() {
+        if (this.userRole !== 'student') {
+            console.warn('Only students can leave class');
+            return;
+        }
+        
+        const confirmed = confirm('Are you sure you want to leave the class?');
+        if (!confirmed) return;
+        
+        console.log('🚪 Student leaving class...');
+        this.sendWSMessage('leave-class', { reason: 'Student left class' });
+        this.addChatMessage('System', '🚪 Leaving class...', 'system');
+        
+        // Disconnect and reset UI
+        this.disconnectFromClass();
+    }
+
+    // Common disconnect logic
+    disconnectFromClass() {
+        // Close WebSocket connection
+        if (this.ws) {
+            this.ws.close();
+            this.ws = null;
+        }
+        
+        // Stop audio
+        this.stopAudio();
+        
+        // Reset state
+        this.isConnected = false;
+        this.teacherBroadcasting = false;
+        this.studentMicEnabled = false;
+        
+        // Reset UI
+        this.resetUIToDisconnected();
+        
+        console.log('✅ Disconnected from class');
+    }
+
+    // Clear classroom state (slides, annotations, chat)
+    clearClassroomState() {
+        console.log('🧹 Clearing classroom state...');
+        
+        // Clear slides
+        this.slideImages = [];
+        this.currentSlide = 1;
+        this.totalSlides = 15;
+        this.uploadedSlideUrls = [];
+        
+        // Clear annotations
+        this.annotations.clear();
+        
+        // Clear slide display
+        const slideImage = document.getElementById('slideImage');
+        const pdfCanvas = document.getElementById('pdfCanvas');
+        const slideTitle = document.getElementById('slideTitle');
+        const slideText = document.getElementById('slideText');
+        const slideCounter = document.getElementById('slideCounter');
+        
+        if (slideImage) {
+            slideImage.style.display = 'none';
+            slideImage.src = '';
+        }
+        if (pdfCanvas) {
+            pdfCanvas.style.display = 'none';
+            const ctx = pdfCanvas.getContext('2d');
+            ctx.clearRect(0, 0, pdfCanvas.width, pdfCanvas.height);
+        }
+        if (slideTitle) slideTitle.textContent = 'Lecture Topic';
+        if (slideText) slideText.textContent = 'Teacher: Upload Lecture PDF to start the lesson';
+        if (slideCounter) slideCounter.textContent = 'Slide 1';
+        
+        // Clear annotation canvas
+        if (this.canvas && this.ctx) {
+            this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+            this.canvas.style.display = 'none';
+        }
+        
+        // Clear chat messages
+        const chatMessages = document.getElementById('chatMessages');
+        if (chatMessages) {
+            chatMessages.innerHTML = '';
+        }
+        
+        // Reset PDF document
+        this.pdfDoc = null;
+        
+        console.log('✅ Classroom state cleared');
+    }
+
+    // Reset UI to disconnected state
+    resetUIToDisconnected() {
+        const joinBtn = document.getElementById('joinBtn');
+        const endClassBtn = document.getElementById('endClassBtn');
+        const leaveClassBtn = document.getElementById('leaveClassBtn');
+        const chatStatus = document.getElementById('chatStatus');
+        const messageInput = document.getElementById('messageInput');
+        const sendBtn = document.getElementById('sendBtn');
+        const muteBtn = document.getElementById('muteBtn');
+        const audioBtn = document.getElementById('audioToggleBtn');
+        
+        // Show join button, hide end/leave buttons
+        if (joinBtn) {
+            joinBtn.style.display = 'inline-flex';
+            joinBtn.disabled = false;
+            joinBtn.textContent = this.userRole === 'teacher' ? '🎓 Start Class' : '🚀 Join Class';
+        }
+        if (endClassBtn) endClassBtn.style.display = 'none';
+        if (leaveClassBtn) leaveClassBtn.style.display = 'none';
+        
+        // Update status
+        if (chatStatus) {
+            chatStatus.textContent = 'Offline';
+            chatStatus.className = 'chat-status offline';
+        }
+        
+        // Disable controls
+        if (messageInput) messageInput.disabled = true;
+        if (sendBtn) sendBtn.disabled = true;
+        if (muteBtn) muteBtn.disabled = true;
+        
+        // Reset audio button
+        if (audioBtn) {
+            audioBtn.textContent = this.userRole === 'teacher' ? '📢 Start Broadcasting' : '🎤 My Mic Off';
+            audioBtn.style.backgroundColor = '#666';
+            audioBtn.classList.remove('active');
+        }
+    }
+
     async connectWebSocket() {
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const host = window.location.hostname === 'localhost' ? '127.0.0.1' : window.location.host;
@@ -1138,6 +1302,8 @@ class RuralClassroom {
                 this.isConnected = true;
                 // Client still sends role for UI, server enforces session role anyway
                 this.sendWSMessage('join', { role: this.userRole });
+                // Load persistent data after connection
+                this.loadPersistentData();
                 resolve();
             };
 
@@ -1176,6 +1342,84 @@ class RuralClassroom {
             }
         } else {
             console.warn('WebSocket not connected, message not sent:', type);
+        }
+    }
+
+    // Load persistent data when joining
+    async loadPersistentData() {
+        try {
+            console.log('📚 Loading persistent classroom data...');
+            const response = await fetch('/api/room/main-classroom/data', {
+                credentials: 'same-origin'
+            });
+            
+            if (!response.ok) {
+                console.warn('Failed to load persistent data:', response.statusText);
+                return;
+            }
+            
+            const data = await response.json();
+            console.log('📚 Loaded persistent data:', data);
+            
+            // Load slides
+            if (data.slides && data.slides.length > 0) {
+                const latestSlide = data.slides[data.slides.length - 1];
+                console.log('📄 Loading latest slide:', latestSlide.file_name);
+                
+                // Simulate slides-loaded message
+                const slideMessage = {
+                    type: 'slides-loaded',
+                    data: {
+                        fileName: latestSlide.file_name,
+                        fileURL: latestSlide.file_url,
+                        fileType: latestSlide.file_type
+                    }
+                };
+                this.handleWebSocketMessage(slideMessage);
+                
+                // Navigate to current slide after loading
+                if (data.currentSlide && data.currentSlide > 1) {
+                    console.log('🎯 Navigating to current slide:', data.currentSlide);
+                    setTimeout(() => {
+                        this.currentSlide = data.currentSlide;
+                        this.renderCurrentPage();
+                        this.loadAnnotationForCurrentSlide();
+                        this.updateSlideCounter();
+                    }, 1000); // Wait for PDF to load
+                }
+            }
+            
+            // Load annotations
+            if (data.annotations && data.annotations.length > 0) {
+                console.log('🖊️ Loading annotations:', data.annotations.length);
+                data.annotations.forEach(annotation => {
+                    const annotationMessage = {
+                        type: 'annotation',
+                        data: {
+                            slideNum: annotation.slide_number,
+                            annotation: annotation.data
+                        }
+                    };
+                    this.handleWebSocketMessage(annotationMessage);
+                });
+            }
+            
+            // Load chat messages
+            if (data.chat && data.chat.length > 0) {
+                console.log('💬 Loading chat history:', data.chat.length, 'messages');
+                data.chat.forEach(chatMsg => {
+                    const authorName = chatMsg.user ? 
+                        (chatMsg.role === 'teacher' ? 'Teacher' : chatMsg.user.username) : 
+                        'System';
+                    this.addChatMessage(authorName, chatMsg.message, chatMsg.type || 'user');
+                });
+            }
+            
+            this.addChatMessage('System', '📚 Loaded previous classroom content', 'system');
+            
+        } catch (error) {
+            console.error('❌ Failed to load persistent data:', error);
+            this.addChatMessage('System', 'Failed to load previous classroom content', 'error');
         }
     }
 
@@ -1225,34 +1469,59 @@ class RuralClassroom {
 
     updateToConnectedState() {
         const joinBtn = document.getElementById('joinBtn');
-        const muteBtn = document.getElementById('muteBtn');
+        const endClassBtn = document.getElementById('endClassBtn');
+        const leaveClassBtn = document.getElementById('leaveClassBtn');
+        const chatStatus = document.getElementById('chatStatus');
         const messageInput = document.getElementById('messageInput');
         const sendBtn = document.getElementById('sendBtn');
-        const chatStatus = document.getElementById('chatStatus');
-
+        const muteBtn = document.getElementById('muteBtn');
+        const playPauseBtn = document.getElementById('playPauseBtn');
+        const nextBtn = document.getElementById('nextBtn');
+        const prevBtn = document.getElementById('prevBtn');
+        
+        // Change join button to show connected state
         if (joinBtn) {
             joinBtn.textContent = '✅ Connected';
-            joinBtn.classList.add('connected');
+            joinBtn.style.backgroundColor = '#28a745';
+            joinBtn.disabled = true;
         }
-        if (muteBtn) muteBtn.disabled = false;
-        if (messageInput) messageInput.disabled = false;
-        if (sendBtn) sendBtn.disabled = false;
+        
+        // Show appropriate end/leave button
+        if (this.userRole === 'teacher' && endClassBtn) {
+            endClassBtn.style.display = 'inline-flex';
+        } else if (this.userRole === 'student' && leaveClassBtn) {
+            leaveClassBtn.style.display = 'inline-flex';
+        }
+        
         if (chatStatus) {
             chatStatus.textContent = 'Live';
             chatStatus.classList.add('live');
         }
-        const chatMessages = document.getElementById('chatMessages');
-        if (chatMessages) chatMessages.innerHTML = '';
+        
+        // Enable controls
+        if (messageInput) messageInput.disabled = false;
+        if (sendBtn) sendBtn.disabled = false;
+        if (muteBtn) muteBtn.disabled = false;
+        if (playPauseBtn) playPauseBtn.disabled = false;
+        if (nextBtn) nextBtn.disabled = false;
+        if (prevBtn) prevBtn.disabled = false;
     }
 
     updateConnectionStatus(connected) {
         const joinBtn = document.getElementById('joinBtn');
+        const endClassBtn = document.getElementById('endClassBtn');
+        const leaveClassBtn = document.getElementById('leaveClassBtn');
         const chatStatus = document.getElementById('chatStatus');
         if (connected) {
             this.updateToConnectedState();
         } else {
+            // Hide end/leave buttons when disconnected
+            if (endClassBtn) endClassBtn.style.display = 'none';
+            if (leaveClassBtn) leaveClassBtn.style.display = 'none';
+            
             if (joinBtn) {
                 joinBtn.textContent = '🚀 Join Class';
+                joinBtn.style.backgroundColor = '';
                 joinBtn.disabled = false;
             }
             if (chatStatus) {

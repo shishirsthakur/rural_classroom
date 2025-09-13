@@ -52,6 +52,41 @@ type Recording struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// Persistent storage models
+type SlideData struct {
+	ID          uint      `json:"id" gorm:"primarykey"`
+	RoomID      string    `json:"room_id" gorm:"index"`
+	FileName    string    `json:"file_name"`
+	FileURL     string    `json:"file_url"`
+	FileType    string    `json:"file_type"`
+	SlideNumber int       `json:"slide_number"`
+	UploadedBy  uint      `json:"uploaded_by"`
+	Uploader    User      `json:"uploader" gorm:"foreignKey:UploadedBy"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type Annotation struct {
+	ID          uint      `json:"id" gorm:"primarykey"`
+	RoomID      string    `json:"room_id" gorm:"index"`
+	SlideNumber int       `json:"slide_number"`
+	Data        string    `json:"data" gorm:"type:text"`
+	CreatedBy   uint      `json:"created_by"`
+	Creator     User      `json:"creator" gorm:"foreignKey:CreatedBy"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type ChatMessage struct {
+	ID        uint      `json:"id" gorm:"primarykey"`
+	RoomID    string    `json:"room_id" gorm:"index"`
+	UserID    uint      `json:"user_id"`
+	User      User      `json:"user" gorm:"foreignKey:UserID"`
+	Message   string    `json:"message" gorm:"type:text"`
+	Role      string    `json:"role"`
+	Type      string    `json:"type" gorm:"default:'user'"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // WebSocket types (unchanged)
 type Peer struct {
 	ID                  string
@@ -376,9 +411,120 @@ func handleWebRTCIceCandidate(room *Room, fromPeer *Peer, data interface{}) {
 	room.mu.RUnlock()
 }
 
-// Slide upload (unchanged)
+// Clear all persistent data for a room
+func clearRoomData(roomID string) {
+	log.Printf("🧹 Clearing all persistent data for room: %s", roomID)
+	
+	// Delete all slides for this room
+	if err := db.Where("room_id = ?", roomID).Delete(&SlideData{}).Error; err != nil {
+		log.Printf("Error clearing slides: %v", err)
+	}
+	
+	// Delete all annotations for this room
+	if err := db.Where("room_id = ?", roomID).Delete(&Annotation{}).Error; err != nil {
+		log.Printf("Error clearing annotations: %v", err)
+	}
+	
+	// Delete all chat messages for this room
+	if err := db.Where("room_id = ?", roomID).Delete(&ChatMessage{}).Error; err != nil {
+		log.Printf("Error clearing chat messages: %v", err)
+	}
+	
+	log.Printf("✅ Room data cleared successfully")
+}
+
+func handleEndClass(room *Room, peer *Peer, data interface{}) {
+	if !peer.IsTeacher {
+		log.Printf("❌ Non-teacher tried to end class: %s", peer.ID)
+		return
+	}
+	
+	log.Printf("🛑 Teacher %s ending class", peer.ID)
+	
+	// Clear all persistent data for the room
+	clearRoomData(room.ID)
+	
+	// Broadcast end class message to all students
+	endClassMessage := Message{
+		Type: "class-ended", Role: "system",
+		Data: map[string]interface{}{
+			"reason": "Teacher ended the class",
+			"message": "Class has been ended by the teacher",
+		},
+		Timestamp: time.Now(),
+	}
+	
+	room.mu.RLock()
+	for _, otherPeer := range room.Peers {
+		if !otherPeer.IsTeacher {
+			if err := otherPeer.Conn.WriteJSON(endClassMessage); err != nil {
+				log.Printf("Error sending end class message: %v", err)
+			}
+		}
+	}
+	room.mu.RUnlock()
+	
+	// Reset room state
+	room.mu.Lock()
+	room.CurrentSlide = 1
+	room.SlideImages = []string{}
+	room.AnnotationData = make(map[int]string)
+	room.mu.Unlock()
+	
+	// Close all student connections
+	room.mu.Lock()
+	for peerID, otherPeer := range room.Peers {
+		if !otherPeer.IsTeacher {
+			otherPeer.Conn.Close()
+			delete(room.Peers, peerID)
+		}
+	}
+	room.mu.Unlock()
+	
+	log.Printf("✅ Class ended, all students disconnected, room data cleared")
+}
+
+func handleLeaveClass(room *Room, peer *Peer, data interface{}) {
+	if peer.IsTeacher {
+		log.Printf("❌ Teacher tried to use leave class: %s", peer.ID)
+		return
+	}
+	
+	log.Printf("🚪 Student %s leaving class", peer.ID)
+	
+	// Broadcast leave message to other peers
+	leaveMessage := Message{
+		Type: "student-left", Role: "system",
+		Data: map[string]interface{}{
+			"studentId": peer.ID,
+			"message": "A student has left the class",
+		},
+		Timestamp: time.Now(),
+	}
+	
+	room.mu.RLock()
+	for _, otherPeer := range room.Peers {
+		if otherPeer.ID != peer.ID {
+			if err := otherPeer.Conn.WriteJSON(leaveMessage); err != nil {
+				log.Printf("Error sending leave message: %v", err)
+			}
+		}
+	}
+	room.mu.RUnlock()
+	
+	// Close the student's connection
+	peer.Conn.Close()
+}
+
+// Slide upload with persistence
 func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
-	err := r.ParseMultipartForm(50 << 20)
+	u, err := currentUser(r)
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	err = r.ParseMultipartForm(50 << 20)
 	if err != nil {
 		http.Error(w, "File too large", http.StatusBadRequest)
 		return
@@ -391,6 +537,9 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 	defer file.Close()
 
 	classID := r.FormValue("classId")
+	if classID == "" {
+		classID = "default"
+	}
 	fileExt := strings.ToLower(filepath.Ext(handler.Filename))
 	uploadDir := filepath.Join("static", "uploads", classID)
 	_ = os.MkdirAll(uploadDir, 0755)
@@ -408,6 +557,21 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 	fileURL := fmt.Sprintf("/static/uploads/%s/%s", classID, filename)
 	roomID := "main-classroom"
 
+	// Save slide data to database
+	slideData := SlideData{
+		RoomID:      roomID,
+		FileName:    handler.Filename,
+		FileURL:     fileURL,
+		FileType:    fileExt,
+		SlideNumber: 1, // Will be updated when slides are processed
+		UploadedBy:  u.ID,
+		CreatedAt:   time.Now(),
+	}
+	if err := db.Create(&slideData).Error; err != nil {
+		log.Printf("Failed to save slide data: %v", err)
+	}
+
+	// Broadcast to connected peers
 	roomsMu.RLock()
 	if room, exists := rooms[roomID]; exists {
 		broadcastMessage := Message{
@@ -508,15 +672,40 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 					}
 					_ = peer.Conn.WriteJSON(teacherBroadcastMsg)
 				}
+				// Send current slide position to joining student
+				if room.CurrentSlide > 1 {
+					slideChangeMsg := Message{
+						Type: "slide-change", Role: "system",
+						Data:      map[string]interface{}{"slide": room.CurrentSlide},
+						Timestamp: time.Now(),
+					}
+					_ = peer.Conn.WriteJSON(slideChangeMsg)
+				}
 				room.mu.RUnlock()
 			}
 			broadcastPeerList(room)
 
 		case "chat":
+			messageText := msg.Data.(map[string]interface{})["text"].(string)
+			
+			// Save chat message to database
+			chatMessage := ChatMessage{
+				RoomID:    roomID,
+				UserID:    peer.UserID,
+				Message:   messageText,
+				Role:      msg.Role,
+				Type:      "user",
+				CreatedAt: time.Now(),
+			}
+			if err := db.Create(&chatMessage).Error; err != nil {
+				log.Printf("Failed to save chat message: %v", err)
+			}
+			
+			// Broadcast to all peers
 			broadcastMessage := Message{
 				Type: "chat", Role: msg.Role,
 				Data: map[string]interface{}{
-					"text": msg.Data.(map[string]interface{})["text"],
+					"text": messageText,
 					"role": msg.Role,
 				},
 				Timestamp: time.Now(),
@@ -542,12 +731,39 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 				data := msg.Data.(map[string]interface{})
 				slideNum := int(data["slideNum"].(float64))
 				annotationData := data["annotation"].(string)
+				
+				// Save annotation to database
+				annotation := Annotation{
+					RoomID:      roomID,
+					SlideNumber: slideNum,
+					Data:        annotationData,
+					CreatedBy:   peer.UserID,
+					CreatedAt:   time.Now(),
+					UpdatedAt:   time.Now(),
+				}
+				
+				// Update existing annotation or create new one
+				var existingAnnotation Annotation
+				result := db.Where("room_id = ? AND slide_number = ?", roomID, slideNum).First(&existingAnnotation)
+				if result.Error == nil {
+					// Update existing
+					existingAnnotation.Data = annotationData
+					existingAnnotation.UpdatedAt = time.Now()
+					db.Save(&existingAnnotation)
+				} else {
+					// Create new
+					db.Create(&annotation)
+				}
+				
+				// Update in-memory storage
 				room.mu.Lock()
 				if room.AnnotationData == nil {
 					room.AnnotationData = make(map[int]string)
 				}
 				room.AnnotationData[slideNum] = annotationData
 				room.mu.Unlock()
+				
+				// Broadcast to all peers
 				broadcastMessage := Message{
 					Type: "annotation", Role: "teacher",
 					Data:      map[string]interface{}{"slideNum": slideNum, "annotation": annotationData},
@@ -572,6 +788,10 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			handleWebRTCIceCandidate(room, peer, msg.Data)
 		case "request-peer-list":
 			broadcastPeerList(room)
+		case "end-class":
+			handleEndClass(room, peer, msg.Data)
+		case "leave-class":
+			handleLeaveClass(room, peer, msg.Data)
 		default:
 			broadcastToRoom(room, msg)
 		}
@@ -626,7 +846,7 @@ func main() {
 	if err != nil {
 		log.Fatal("Failed to connect to database:", err)
 	}
-	_ = db.AutoMigrate(&User{}, &Class{}, &Recording{})
+	_ = db.AutoMigrate(&User{}, &Class{}, &Recording{}, &SlideData{}, &Annotation{}, &ChatMessage{})
 	seedUsers()
 
 	_ = os.MkdirAll("recordings", 0755)
@@ -662,6 +882,7 @@ func main() {
 	api.HandleFunc("/me", handleMe).Methods("GET", "OPTIONS")
 	api.Handle("/classes", authRequired(http.HandlerFunc(handleGetClasses))).Methods("GET", "OPTIONS")
 	api.Handle("/slides/upload", authRequired(http.HandlerFunc(handleSlideUpload))).Methods("POST", "OPTIONS")
+	api.Handle("/room/{roomId}/data", authRequired(http.HandlerFunc(handleGetRoomData))).Methods("GET", "OPTIONS")
 
 	// WebSocket
 	r.HandleFunc("/ws/{roomId}", handleWebSocket)
@@ -708,4 +929,43 @@ func serveTestPDF(w http.ResponseWriter, r *http.Request) {
 func handleGetClasses(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode([]any{})
+}
+
+// API endpoints for persistent data
+func handleGetRoomData(w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	roomID := vars["roomId"]
+
+	// Get slides
+	var slides []SlideData
+	db.Where("room_id = ?", roomID).Order("created_at ASC").Find(&slides)
+
+	// Get annotations
+	var annotations []Annotation
+	db.Where("room_id = ?", roomID).Order("slide_number ASC").Find(&annotations)
+
+	// Get chat messages
+	var chatMessages []ChatMessage
+	db.Where("room_id = ?", roomID).Preload("User").Order("created_at ASC").Find(&chatMessages)
+
+	// Get current slide position from room state
+	currentSlide := 1
+	roomsMu.RLock()
+	if room, exists := rooms[roomID]; exists {
+		room.mu.RLock()
+		currentSlide = room.CurrentSlide
+		room.mu.RUnlock()
+	}
+	roomsMu.RUnlock()
+
+	// Convert to response format
+	response := map[string]interface{}{
+		"slides":       slides,
+		"annotations":  annotations,
+		"chat":         chatMessages,
+		"currentSlide": currentSlide,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(response)
 }
