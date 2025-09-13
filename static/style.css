@@ -38,6 +38,8 @@ body {
     box-shadow: 0 2px 4px rgba(0,0,0,0.1);
     position: relative;
     z-index: 100;
+    min-height: 80px;
+    width: 100%;
 }
 
 .class-info h1 {
@@ -61,8 +63,11 @@ body {
 }
 
 .header-actions {
-    display: flex;
+    display: flex !important;
     gap: 12px;
+    align-items: center;
+    flex-shrink: 0;
+    min-width: 200px;
 }
 
 /* Deployment-specific button visibility fixes */
