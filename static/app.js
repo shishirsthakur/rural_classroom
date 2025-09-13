@@ -112,18 +112,9 @@ class RuralClassroom {
 
         await this.fetchUserRole();
 
-        // Role-specific button setup immediately after role is fetched
+        // Force join button visibility immediately after role is fetched
         const joinBtn = document.getElementById('joinBtn');
         if (joinBtn) {
-            if (this.userRole === 'teacher') {
-                joinBtn.textContent = '🎓 Start Class';
-                joinBtn.style.background = '#2e7d32';
-                joinBtn.style.color = 'white';
-            } else {
-                joinBtn.textContent = '🚀 Join Class';
-                joinBtn.style.background = '#4285f4';
-                joinBtn.style.color = 'white';
-            }
             joinBtn.style.display = 'inline-flex';
             joinBtn.style.visibility = 'visible';
             joinBtn.style.opacity = '1';
@@ -153,22 +144,11 @@ class RuralClassroom {
         if (this.listenersSetup) return;
         this.listenersSetup = true;
 
-        // Role-specific button display
+        
         const joinBtn = document.getElementById('joinBtn');
         if (joinBtn) {
-            if (this.userRole === 'teacher') {
-                joinBtn.textContent = '🎓 Start Class';
-                joinBtn.style.display = 'inline-flex';
-                joinBtn.style.visibility = 'visible';
-                joinBtn.style.background = '#2e7d32';
-                joinBtn.style.color = 'white';
-            } else {
-                joinBtn.textContent = '🚀 Join Class';
-                joinBtn.style.display = 'inline-flex';
-                joinBtn.style.visibility = 'visible';
-                joinBtn.style.background = '#4285f4';
-                joinBtn.style.color = 'white';
-            }
+            joinBtn.style.display = 'inline-flex';
+            joinBtn.style.visibility = 'visible';
         }
 
         if (this.userRole === 'teacher') {
@@ -240,14 +220,8 @@ class RuralClassroom {
             }
         });
 
-        // Role-specific classroom controls
-        document.getElementById('joinBtn')?.addEventListener('click', () => {
-            if (this.userRole === 'teacher') {
-                this.startClass();
-            } else {
-                this.joinClass();
-            }
-        });
+        // Common classroom controls
+        document.getElementById('joinBtn')?.addEventListener('click', () => this.joinClass());
         document.getElementById('muteBtn')?.addEventListener('click', () => this.toggleMute());
         document.getElementById('playPauseBtn')?.addEventListener('click', () => this.togglePlayPause());
         document.getElementById('nextBtn')?.addEventListener('click', () => this.nextSlide());
@@ -1085,30 +1059,11 @@ class RuralClassroom {
         }
     }
 
-    async startClass() {
-        if (this.isConnected) {
-            console.log('Class already started');
-            return;
-        }
-        try {
-            const joinBtn = document.getElementById('joinBtn');
-            if (joinBtn) {
-                joinBtn.textContent = '🔄 Starting Class...';
-                joinBtn.disabled = true;
-            }
-            await this.connectWebSocket();
-            this.updateToConnectedState();
-            this.addChatMessage('System', 'Class started! You can now upload slides and start broadcasting 📢', 'system');
-            console.log('✅ Successfully started class');
-        } catch (error) {
-            console.error('❌ Failed to start class:', error);
-            this.handleConnectionError();
-        }
-    }
-
+    // --- Join / WS ---
     async joinClass() {
+        console.log('🖱️ Join button clicked!');
         if (this.isConnected) {
-            console.log('Already connected to class');
+            console.log('Already connected');
             return;
         }
         try {
@@ -1119,7 +1074,11 @@ class RuralClassroom {
             }
             await this.connectWebSocket();
             this.updateToConnectedState();
-            this.addChatMessage('System', 'Welcome Student! You will automatically hear the teacher when they start broadcasting 🎓', 'system');
+            if (this.userRole === 'teacher') {
+                this.addChatMessage('System', 'Welcome Teacher! Click "Start Broadcasting" to share audio with students 📢', 'system');
+            } else {
+                this.addChatMessage('System', 'Welcome Student! You will automatically hear the teacher when they start broadcasting 🎓', 'system');
+            }
             console.log('✅ Successfully joined class');
         } catch (error) {
             console.error('❌ Failed to join class:', error);
