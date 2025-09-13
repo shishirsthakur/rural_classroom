@@ -112,6 +112,14 @@ class RuralClassroom {
 
         await this.fetchUserRole();
 
+        // Force join button visibility immediately after role is fetched
+        const joinBtn = document.getElementById('joinBtn');
+        if (joinBtn) {
+            joinBtn.style.display = 'inline-flex';
+            joinBtn.style.visibility = 'visible';
+            joinBtn.style.opacity = '1';
+        }
+
         this.setupCanvas();
         this.setupEventListeners();
         this.updateCurrentDate();
@@ -135,6 +143,13 @@ class RuralClassroom {
     setupEventListeners() {
         if (this.listenersSetup) return;
         this.listenersSetup = true;
+
+        
+        const joinBtn = document.getElementById('joinBtn');
+        if (joinBtn) {
+            joinBtn.style.display = 'inline-flex';
+            joinBtn.style.visibility = 'visible';
+        }
 
         if (this.userRole === 'teacher') {
             document.getElementById('teacherControls').style.display = 'flex';
