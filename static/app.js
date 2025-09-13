@@ -140,14 +140,6 @@ class RuralClassroom {
             document.getElementById('teacherControls').style.display = 'flex';
             const audioBtn = document.getElementById('audioToggleBtn');
             audioBtn.textContent = '📢 Start Broadcasting';
-            // Show Start Class for teacher and hide Join
-            const startBtn = document.getElementById('startClassBtn');
-            if (startBtn) {
-                startBtn.style.display = 'inline-flex';
-                startBtn.addEventListener('click', () => this.startClassAndJoin());
-            }
-            const joinBtnEl = document.getElementById('joinBtn');
-            if (joinBtnEl) joinBtnEl.style.display = 'none';
 
 
             // Upload slides controls
@@ -201,10 +193,6 @@ class RuralClassroom {
         } else {
             const audioBtn = document.getElementById('audioToggleBtn');
             audioBtn.textContent = '🎤Mic Off';
-            const startBtn = document.getElementById('startClassBtn');
-            if (startBtn) startBtn.style.display = 'none';
-            const joinBtnEl = document.getElementById('joinBtn');
-            if (joinBtnEl) joinBtnEl.style.display = 'inline-flex';
         }
 
 
@@ -664,27 +652,6 @@ class RuralClassroom {
                 this.handlePeerList(message.data.peers);
                 break;
             }
-            case 'room-state': {
-                const { currentSlide, annotationData, fileURL, fileType } = message.data || {};
-                if (annotationData) {
-                    // Replace local annotations with server snapshot
-                    this.annotations = new Map(Object.entries(annotationData).map(([k, v]) => [Number(k), v]));
-                }
-                if (fileURL && fileType) {
-                    if (fileType === '.pdf') {
-                        this.loadPDFDirect(fileURL);
-                    } else if (fileType === '.png' || fileType === '.jpg') {
-                        this.loadImageDirect(fileURL);
-                    }
-                }
-                if (currentSlide) {
-                    this.currentSlide = currentSlide;
-                    this.renderCurrentPage();
-                    this.updateSlideDisplay();
-                    this.loadAnnotationForCurrentSlide();
-                }
-                break;
-            }
             case 'slide-change': {
                 if (this.userRole === 'student') {
                     this.currentSlide = message.data.slide;
@@ -1069,18 +1036,6 @@ class RuralClassroom {
             return;
         }
         try {
-            // Ensure session/role is valid before attempting WS
-            await this.fetchUserRole();
-            // If student: can join anytime; if teacher: require class started
-            if (this.userRole === 'teacher') {
-                const started = await this.checkClassStarted();
-                if (!started) {
-                    this.addChatMessage('System', 'Start the class first, then join.', 'system');
-                    const bar = document.getElementById('offlineIndicator');
-                    if (bar) { bar.textContent = 'Start the class first.'; bar.style.display = 'block'; setTimeout(()=>bar.style.display='none',3000); }
-                    return;
-                }
-            }
             const joinBtn = document.getElementById('joinBtn');
             if (joinBtn) {
                 joinBtn.textContent = '🔄 Connecting...';
@@ -1097,43 +1052,6 @@ class RuralClassroom {
         } catch (error) {
             console.error('❌ Failed to join class:', error);
             this.handleConnectionError();
-            const chatStatus = document.getElementById('chatStatus');
-            if (chatStatus) {
-                chatStatus.textContent = 'Join failed';
-                chatStatus.classList.remove('live');
-            }
-            const bar = document.getElementById('offlineIndicator');
-            if (bar) {
-                bar.textContent = 'Failed to join class. Please ensure you are logged in and try again.';
-                bar.style.display = 'block';
-                setTimeout(() => { bar.style.display = 'none'; }, 4000);
-            }
-        }
-    }
-
-    async startClass() {
-        try {
-            const startBtn = document.getElementById('startClassBtn');
-            if (startBtn) { startBtn.textContent = '⏳ Starting...'; startBtn.disabled = true; }
-            const res = await fetch('/api/class/start', { method: 'POST', credentials: 'same-origin' });
-            if (!res.ok) throw new Error('Start failed');
-            this.addChatMessage('System', 'Class started.', 'success');
-            if (startBtn) { startBtn.textContent = '🟢 Start Class'; startBtn.disabled = false; }
-            return true;
-        } catch (e) {
-            this.addChatMessage('System', 'Failed to start class', 'error');
-            const startBtn = document.getElementById('startClassBtn');
-            if (startBtn) { startBtn.textContent = '🟢 Start Class'; startBtn.disabled = false; }
-            return false;
-        }
-    }
-
-    async checkClassStarted() { return true; }
-
-    async startClassAndJoin() {
-        const ok = await this.startClass();
-        if (ok) {
-            await this.joinClass();
         }
     }
 
