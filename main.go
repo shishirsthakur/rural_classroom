@@ -105,7 +105,21 @@ type Room struct {
 	CurrentSlide   int
 	SlideImages    []string
 	AnnotationData map[int]string
+	ActivePoll     *Poll
 	mu             sync.RWMutex
+}
+
+type Poll struct {
+	ID            string
+	Question      string
+	Options       []string
+	CorrectAnswer string
+	Duration      int
+	StartTime     time.Time
+	EndTime       time.Time
+	Responses     map[string]string // peerID -> answer
+	IsActive      bool
+	mu            sync.RWMutex
 }
 
 type Message struct {
@@ -516,6 +530,178 @@ func handleLeaveClass(room *Room, peer *Peer, data interface{}) {
 	peer.Conn.Close()
 }
 
+func handleStartPoll(room *Room, peer *Peer, data interface{}) {
+	if !peer.IsTeacher {
+		log.Printf("❌ Non-teacher tried to start poll: %s", peer.ID)
+		return
+	}
+	
+	pollData := data.(map[string]interface{})
+	duration := int(pollData["duration"].(float64))
+	correctAnswer := pollData["correctAnswer"].(string)
+	
+	// Generate poll ID
+	pollID := fmt.Sprintf("poll_%d", time.Now().Unix())
+	
+	// Create new poll
+	poll := &Poll{
+		ID:            pollID,
+		Question:      "Poll Question", // Generic for now
+		Options:       []string{"A", "B", "C", "D"},
+		CorrectAnswer: correctAnswer,
+		Duration:      duration,
+		StartTime:     time.Now(),
+		EndTime:       time.Now().Add(time.Duration(duration) * time.Second),
+		Responses:     make(map[string]string),
+		IsActive:      true,
+	}
+	
+	room.mu.Lock()
+	room.ActivePoll = poll
+	room.mu.Unlock()
+	
+	log.Printf("📊 Teacher %s started poll with duration %ds, correct answer: %s", peer.ID, duration, correctAnswer)
+	
+	// Broadcast poll start to all students
+	pollMessage := Message{
+		Type: "poll-started", Role: "system",
+		Data: map[string]interface{}{
+			"pollId":        pollID,
+			"duration":      duration,
+			"options":       []string{"A", "B", "C", "D"},
+			"startTime":     poll.StartTime.Unix(),
+			"endTime":       poll.EndTime.Unix(),
+		},
+		Timestamp: time.Now(),
+	}
+	
+	room.mu.RLock()
+	for _, otherPeer := range room.Peers {
+		if !otherPeer.IsTeacher {
+			if err := otherPeer.Conn.WriteJSON(pollMessage); err != nil {
+				log.Printf("Error sending poll start message: %v", err)
+			}
+		}
+	}
+	room.mu.RUnlock()
+	
+	// Schedule poll end
+	go func() {
+		time.Sleep(time.Duration(duration) * time.Second)
+		endPoll(room, poll)
+	}()
+}
+
+func handlePollAnswer(room *Room, peer *Peer, data interface{}) {
+	if peer.IsTeacher {
+		log.Printf("❌ Teacher tried to answer poll: %s", peer.ID)
+		return
+	}
+	
+	room.mu.RLock()
+	poll := room.ActivePoll
+	room.mu.RUnlock()
+	
+	if poll == nil || !poll.IsActive {
+		log.Printf("❌ No active poll for answer from %s", peer.ID)
+		return
+	}
+	
+	answerData := data.(map[string]interface{})
+	answer := answerData["answer"].(string)
+	
+	poll.mu.Lock()
+	poll.Responses[peer.ID] = answer
+	poll.mu.Unlock()
+	
+	log.Printf("📝 Student %s answered poll with: '%s' (correct answer: '%s')", peer.ID, answer, poll.CorrectAnswer)
+	
+	// Send confirmation to student
+	confirmMessage := Message{
+		Type: "poll-answer-received", Role: "system",
+		Data: map[string]interface{}{
+			"answer": answer,
+		},
+		Timestamp: time.Now(),
+	}
+	
+	if err := peer.Conn.WriteJSON(confirmMessage); err != nil {
+		log.Printf("Error sending poll answer confirmation: %v", err)
+	}
+}
+
+func endPoll(room *Room, poll *Poll) {
+	poll.mu.Lock()
+	poll.IsActive = false
+	poll.mu.Unlock()
+	
+	room.mu.Lock()
+	room.ActivePoll = nil
+	room.mu.Unlock()
+	
+	log.Printf("📊 Poll %s ended. Correct answer: %s", poll.ID, poll.CorrectAnswer)
+	
+	// Calculate results
+	totalResponses := len(poll.Responses)
+	correctCount := 0
+	
+	poll.mu.RLock()
+	for _, answer := range poll.Responses {
+		if answer == poll.CorrectAnswer {
+			correctCount++
+		}
+	}
+	poll.mu.RUnlock()
+	
+	// Broadcast results to all peers
+	resultsMessage := Message{
+		Type: "poll-ended", Role: "system",
+		Data: map[string]interface{}{
+			"pollId":         poll.ID,
+			"correctAnswer":  poll.CorrectAnswer,
+			"totalResponses": totalResponses,
+			"correctCount":   correctCount,
+		},
+		Timestamp: time.Now(),
+	}
+	
+	room.mu.RLock()
+	for _, peer := range room.Peers {
+		// Send individual result to each student
+		if !peer.IsTeacher {
+			poll.mu.RLock()
+			userAnswer := poll.Responses[peer.ID]
+			poll.mu.RUnlock()
+			
+			isCorrect := userAnswer == poll.CorrectAnswer
+			log.Printf("🔍 Debug - Student %s: answer='%s', correct='%s', isCorrect=%t", peer.ID, userAnswer, poll.CorrectAnswer, isCorrect)
+			
+			individualMessage := Message{
+				Type: "poll-result", Role: "system",
+				Data: map[string]interface{}{
+					"pollId":        poll.ID,
+					"correctAnswer": poll.CorrectAnswer,
+					"userAnswer":    userAnswer,
+					"isCorrect":     isCorrect,
+					"totalResponses": totalResponses,
+					"correctCount":   correctCount,
+				},
+				Timestamp: time.Now(),
+			}
+			
+			if err := peer.Conn.WriteJSON(individualMessage); err != nil {
+				log.Printf("Error sending poll result: %v", err)
+			}
+		} else {
+			// Send summary to teacher
+			if err := peer.Conn.WriteJSON(resultsMessage); err != nil {
+				log.Printf("Error sending poll results to teacher: %v", err)
+			}
+		}
+	}
+	room.mu.RUnlock()
+}
+
 // Slide upload with persistence
 func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 	u, err := currentUser(r)
@@ -618,9 +804,7 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 
 	remoteAddr := conn.RemoteAddr().String()
-	if strings.Contains(remoteAddr, "[::1]") {
-		remoteAddr = strings.Replace(remoteAddr, "[::1]", "127.0.0.1", 1)
-	}
+	remoteAddr = strings.Replace(remoteAddr, "[::1]", "127.0.0.1", 1)
 	peerID := remoteAddr
 	peer := &Peer{
 		ID:                  peerID,
@@ -640,6 +824,7 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			CurrentSlide:   1,
 			SlideImages:    []string{},
 			AnnotationData: make(map[int]string),
+			ActivePoll:     nil,
 		}
 		rooms[roomID] = room
 	}
@@ -792,6 +977,10 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			handleEndClass(room, peer, msg.Data)
 		case "leave-class":
 			handleLeaveClass(room, peer, msg.Data)
+		case "start-poll":
+			handleStartPoll(room, peer, msg.Data)
+		case "poll-answer":
+			handlePollAnswer(room, peer, msg.Data)
 		default:
 			broadcastToRoom(room, msg)
 		}

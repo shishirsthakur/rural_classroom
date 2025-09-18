@@ -63,6 +63,25 @@
 
                 <!-- Slide counter overlay -->
                 <span id="slideCounter" class="slide-counter">Slide 1</span>
+                
+                <!-- Poll Display for Students - Inside slide display -->
+                <div id="pollDisplay" class="poll-display-bottom" style="display:none;">
+                    <div class="poll-content-horizontal">
+                        <div class="poll-info">
+                            <span class="poll-label">Poll</span>
+                            <span id="pollTimer" class="poll-timer-inline">60 sec</span>
+                        </div>
+                        <div class="poll-options-horizontal">
+                            <button class="poll-answer-btn-horizontal" data-answer="A">A</button>
+                            <button class="poll-answer-btn-horizontal" data-answer="B">B</button>
+                            <button class="poll-answer-btn-horizontal" data-answer="C">C</button>
+                            <button class="poll-answer-btn-horizontal" data-answer="D">D</button>
+                        </div>
+                    </div>
+                    <div id="pollResult" class="poll-result-horizontal" style="display:none;">
+                        <div id="pollResultText"></div>
+                    </div>
+                </div>
             </div>
         </div>
     </main>
@@ -120,12 +139,45 @@
             <button id="uploadBtn" class="btn-teacher" title="Upload lecture slides">📁 Upload Slides</button>
             <input id="slideUpload" type="file" accept=".pdf,.ppt,.pptx" style="display:none;" />
             <button id="penToggleBtn" class="btn-teacher" popovertarget="annotationPopup" title="Start Annotation">🖊️</button>
+            <button id="startPollBtn" class="btn-teacher" popovertarget="pollSetupPopup" title="Start Poll">📊 Start Poll</button>
         </div>
     </div>
 </div>
 
 <!-- Hidden audio container for remote streams -->
 <div id="audioContainer" style="display:none;"></div>
+
+<!-- Poll Setup Popup -->
+<div id="pollSetupPopup" popover class="poll-setup-popup">
+    <h3>Start Poll</h3>
+    
+    <div class="setting-group">
+        <label>Duration</label>
+        <select id="pollDuration">
+            <option value="15">15 seconds</option>
+            <option value="30">30 seconds</option>
+            <option value="60" selected>60 seconds</option>
+            <option value="90">90 seconds</option>
+            <option value="120">2 minutes</option>
+        </select>
+    </div>
+
+    <div class="setting-group">
+        <label>Correct Answer</label>
+        <div class="poll-options">
+            <button class="poll-option-btn active" data-answer="A">A</button>
+            <button class="poll-option-btn" data-answer="B">B</button>
+            <button class="poll-option-btn" data-answer="C">C</button>
+            <button class="poll-option-btn" data-answer="D">D</button>
+        </div>
+    </div>
+
+    <div class="popup-actions">
+        <button id="cancelPoll" class="btn-secondary">Cancel</button>
+        <button id="launchPoll" class="btn-primary">Launch Poll</button>
+    </div>
+</div>
+
 
 <!-- Annotation settings popup -->
 <div id="annotationPopup" popover class="annotation-settings-popup">

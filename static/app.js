@@ -25,6 +25,12 @@ class RuralClassroom {
         this.reconnectDelay = 1000;
         this.isFullscreen = false;
 
+        // Poll properties
+        this.activePoll = null;
+        this.pollTimer = null;
+        this.selectedCorrectAnswer = 'A';
+        this.userPollAnswer = null;
+
         // Slides and annotation
         this.slideImages = [];
         this.isAnnotating = false;
@@ -228,6 +234,9 @@ class RuralClassroom {
 
             // Optional: request permissions (legacy)
             document.getElementById('requestAudioBtn')?.addEventListener('click', () => this.requestAudioPermissions());
+
+            // Poll controls
+            this.setupPollControls();
         } else {
             const audioBtn = document.getElementById('audioToggleBtn');
             audioBtn.textContent = '🎤Mic Off';
@@ -285,6 +294,21 @@ class RuralClassroom {
             }, 100);
         });
         document.addEventListener('keydown', (e) => this.handleKeyboard(e));
+
+        // Student poll answer controls - use event delegation for all users
+        document.addEventListener('click', (e) => {
+            if (e.target.classList.contains('poll-answer-btn') || e.target.classList.contains('poll-answer-btn-horizontal')) {
+                if (this.activePoll && !this.userPollAnswer) {
+                    document.querySelectorAll('.poll-answer-btn, .poll-answer-btn-horizontal').forEach(b => {
+                        b.classList.remove('selected');
+                        b.disabled = true;
+                    });
+                    e.target.classList.add('selected');
+                    this.userPollAnswer = e.target.dataset.answer;
+                    this.submitPollAnswer(this.userPollAnswer);
+                }
+            }
+        });
 
         console.log('✅ Event listeners configured with teacher broadcasting support');
     }
@@ -649,6 +673,141 @@ class RuralClassroom {
         this.studentMicEnabled = false;
     }
 
+    // --- Poll functionality ---
+    setupPollControls() {
+        // Poll setup controls for teachers
+        document.querySelectorAll('.poll-option-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                document.querySelectorAll('.poll-option-btn').forEach(b => b.classList.remove('active'));
+                e.currentTarget.classList.add('active');
+                this.selectedCorrectAnswer = e.currentTarget.dataset.answer;
+            });
+        });
+
+        document.getElementById('cancelPoll')?.addEventListener('click', () => {
+            document.getElementById('pollSetupPopup')?.hidePopover();
+        });
+
+        document.getElementById('launchPoll')?.addEventListener('click', () => {
+            this.startPoll();
+        });
+
+    }
+
+    startPoll() {
+        const duration = parseInt(document.getElementById('pollDuration').value);
+        
+        this.sendWSMessage('start-poll', {
+            duration: duration,
+            correctAnswer: this.selectedCorrectAnswer
+        });
+
+        document.getElementById('pollSetupPopup')?.hidePopover();
+        this.addChatMessage('System', `📊 Poll started for ${duration} seconds. Correct answer: ${this.selectedCorrectAnswer}`, 'system');
+    }
+
+    handlePollStarted(data) {
+        if (this.userRole === 'student') {
+            this.activePoll = data;
+            this.userPollAnswer = null;
+            this.showPollDisplay(data);
+            this.startPollTimer(data.duration);
+            this.addChatMessage('System', '📊 New poll started! Select your answer.', 'system');
+        }
+    }
+
+    showPollDisplay(pollData) {
+        const pollDisplay = document.getElementById('pollDisplay');
+        const pollTimer = document.getElementById('pollTimer');
+        const pollResult = document.getElementById('pollResult');
+        
+        // Reset poll buttons
+        document.querySelectorAll('.poll-answer-btn').forEach(btn => {
+            btn.classList.remove('selected');
+            btn.disabled = false;
+        });
+        
+        // Hide result and show poll
+        pollResult.style.display = 'none';
+        pollTimer.textContent = pollData.duration;
+        pollDisplay.style.display = 'block';
+    }
+
+    startPollTimer(duration) {
+        let timeLeft = duration;
+        const pollTimer = document.getElementById('pollTimer');
+        
+        this.pollTimer = setInterval(() => {
+            timeLeft--;
+            pollTimer.textContent = timeLeft;
+            
+            if (timeLeft <= 10) {
+                pollTimer.style.background = '#ff4444';
+            }
+            
+            if (timeLeft <= 0) {
+                clearInterval(this.pollTimer);
+                this.disablePollAnswers();
+            }
+        }, 1000);
+    }
+
+    submitPollAnswer(answer) {
+        this.sendWSMessage('poll-answer', {
+            answer: answer
+        });
+    }
+
+    handlePollAnswerReceived(data) {
+        this.addChatMessage('System', `✅ Your answer "${data.answer}" has been recorded.`, 'success');
+    }
+
+    handlePollResult(data) {
+        const pollResult = document.getElementById('pollResult');
+        const pollResultText = document.getElementById('pollResultText');
+        
+        const isCorrect = data.isCorrect;
+        const correctAnswer = data.correctAnswer;
+        const userAnswer = data.userAnswer || 'No answer';
+        
+        pollResultText.innerHTML = `
+            <div>Correct Answer: <strong>${correctAnswer}</strong></div>
+            <div>Your Answer: <strong>${userAnswer}</strong></div>
+            <div style="margin-top: 8px; font-size: 18px;">
+                ${isCorrect ? '✅ Correct!' : '❌ Incorrect'}
+            </div>
+            <div style="margin-top: 8px; font-size: 14px; color: #666;">
+                ${data.correctCount}/${data.totalResponses} students got it right
+            </div>
+        `;
+        
+        pollResult.className = `poll-result ${isCorrect ? 'correct' : 'incorrect'}`;
+        pollResult.style.display = 'block';
+        
+        // Hide poll after 5 seconds
+        setTimeout(() => {
+            document.getElementById('pollDisplay').style.display = 'none';
+            this.activePoll = null;
+        }, 5000);
+    }
+
+    handlePollEnded(data) {
+        if (this.userRole === 'teacher') {
+            this.addChatMessage('System', `📊 Poll ended. ${data.correctCount}/${data.totalResponses} students answered correctly.`, 'system');
+        }
+        this.disablePollAnswers();
+    }
+
+    disablePollAnswers() {
+        document.querySelectorAll('.poll-answer-btn').forEach(btn => {
+            btn.disabled = true;
+        });
+        if (this.pollTimer) {
+            clearInterval(this.pollTimer);
+            this.pollTimer = null;
+        }
+    }
+
     // --- WebSocket messaging ---
     handleWebSocketMessage(message) {
         console.log('📨 Received message:', message);
@@ -752,6 +911,22 @@ class RuralClassroom {
             }
             case 'system': {
                 this.addChatMessage('System', message.data.message, 'system');
+                break;
+            }
+            case 'poll-started': {
+                this.handlePollStarted(message.data);
+                break;
+            }
+            case 'poll-result': {
+                this.handlePollResult(message.data);
+                break;
+            }
+            case 'poll-answer-received': {
+                this.handlePollAnswerReceived(message.data);
+                break;
+            }
+            case 'poll-ended': {
+                this.handlePollEnded(message.data);
                 break;
             }
             default:
