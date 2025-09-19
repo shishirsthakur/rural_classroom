@@ -81,16 +81,25 @@ body {
 
 /* Button Styles */
 .btn {
-    padding: 8px 16px;
+    padding: 10px 20px;
     border: none;
-    border-radius: 6px;
+    border-radius: 50px;
     font-size: 14px;
-    font-weight: 500;
+    font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: background-color 0.3s, color 0.3s;
     display: flex;
     align-items: center;
     gap: 6px;
+}
+
+button,button.btn,button.btn-primary,button.btn-secondary,button.btn-danger,button.btn-warning,button#leaveClassBtn,button#endClassBtn,button#joinBtn {
+    border-radius: 50px;
+    transition: background-color 0.3s, color 0.3s;
+}
+
+button:hover, .btn:hover {
+    filter: brightness(0.9);
 }
 
 .btn-primary {
@@ -212,6 +221,48 @@ body {
     height: 100%;
     overflow: hidden;
 }
+
+.chat-messages .message-own {
+  background: #e8f3ff !important;
+  color: #0b3d91 !important;
+  border: none !important;
+  box-shadow: none !important;
+  margin-left: auto !important;
+  margin-right: 6px !important;
+  align-self: flex-end !important;
+  max-width: 78% !important;
+  padding: 10px 14px !important;
+  border-radius: 12px !important;
+}
+
+.chat-messages .message-other {
+  background: #f1f0f0;
+  color: #333;
+  border: none;
+  box-shadow: none;
+  margin-left: 6px;
+  margin-right: auto;
+  align-self: flex-start;
+  max-width: 78%;
+  padding: 10px 14px;
+  border-radius: 12px;
+}
+
+.chat-messages .message-system {
+  background: #fff8e1;
+  color: #856404;
+  text-align: center;
+  margin: 6px auto;
+  padding: 8px 12px;
+  border-radius: 10px;
+  max-width: 70%;
+}
+
+.chat-messages .message-own .message-author,
+.chat-messages .message-own .message-text {
+  color: #0b3d91 !important;
+}
+
 .app-container.chat-collapsed { grid-template-columns: 1fr 0px 44px; }
 .app-container.chat-collapsed .chat-sidebar { display: none; }
 
@@ -456,9 +507,7 @@ body {
 .message-error .message-author { color: #f44336; }
 
 .playback-controls {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+    display: none !important;
 }
 
 .control-btn {
