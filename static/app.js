@@ -2057,7 +2057,8 @@ class RuralClassroom {
         if (!file) return;
         const formData = new FormData();
         formData.append('slides', file);
-        formData.append('classId', '1');
+        // Don't hardcode classId - let backend determine from active session
+        formData.append('classId', 'current');
         try {
             const uploadBtn = document.getElementById('uploadBtn');
             if (uploadBtn) {

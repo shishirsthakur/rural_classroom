@@ -18,6 +18,12 @@
         .primary{background:#4285f4;color:#fff}
         .secondary{background:#f8f9fa;color:#333;border:1px solid #dadce0}
         .danger{background:#ef5350;color:#fff}
+        .class-item{border:1px solid #e0e0e0;border-radius:8px;padding:16px;margin-bottom:12px;background:#f9f9f9}
+        .class-title{font-weight:600;margin-bottom:4px;color:#333}
+        .class-meta{font-size:12px;color:#666;margin-bottom:8px}
+        .download-btn{background:#34a853;color:#fff;padding:8px 16px;border:none;border-radius:6px;cursor:pointer;font-size:14px}
+        .download-btn:hover{background:#2d8f47}
+        .no-classes{text-align:center;color:#666;padding:20px}
     </style>
 </head>
 <body>
@@ -43,6 +49,17 @@
             </div>
         </div>
     </div>
+    
+    <!-- Previous Classes section - only visible for students -->
+    <div id="previousClassesSection" class="wrap" style="display: none;">
+        <div class="card">
+            <h2>Previous Classes</h2>
+            <p>Download slides from classes you've attended.</p>
+            <div id="previousClassesList">
+                <p>Loading previous classes...</p>
+            </div>
+        </div>
+    </div>
 </div>
 <script>
     async function me(){
@@ -56,8 +73,100 @@
             startBtn.disabled = false;
         } else {
             startBtn.disabled = true;
+            // Show previous classes section for students
+            document.getElementById('previousClassesSection').style.display = 'block';
+            loadPreviousClasses();
         }
     }
+    
+    async function loadPreviousClasses() {
+        try {
+            const res = await fetch('/api/student/previous-classes');
+            if (!res.ok) {
+                throw new Error('Failed to fetch previous classes');
+            }
+            const data = await res.json();
+            displayPreviousClasses(data.classes);
+        } catch (error) {
+            console.error('Error loading previous classes:', error);
+            document.getElementById('previousClassesList').innerHTML = 
+                '<div class="no-classes">Failed to load previous classes</div>';
+        }
+    }
+    
+    function displayPreviousClasses(classes) {
+        const container = document.getElementById('previousClassesList');
+        
+        if (!classes || classes.length === 0) {
+            container.innerHTML = '<div class="no-classes">No previous classes found</div>';
+            return;
+        }
+        
+        const classesHTML = classes.map(cls => {
+            const joinDate = new Date(cls.joinTime).toLocaleDateString();
+            const joinTime = new Date(cls.joinTime).toLocaleTimeString();
+            return `
+                <div class="class-item">
+                    <div class="class-title">${cls.title || 'Class Session'}</div>
+                    <div class="class-meta">
+                        Teacher: ${cls.teacher} | Joined: ${joinDate} at ${joinTime}
+                    </div>
+                    <button class="download-btn" data-class-id="${cls.id}" data-class-name="${cls.title || 'Class Session'}">
+                        Download Slides
+                    </button>
+                </div>
+            `;
+        }).join('');
+        
+        container.innerHTML = classesHTML;
+        
+        // Add event listeners to download buttons
+        container.querySelectorAll('.download-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const classId = this.getAttribute('data-class-id');
+                const className = this.getAttribute('data-class-name');
+                downloadSlides(classId, className);
+            });
+        });
+    }
+    
+    async function downloadSlides(classId, className) {
+        console.log(`Attempting to download slides for class ${classId}`);
+        try {
+            const res = await fetch(`/api/student/download-slides/${classId}`);
+            console.log(`API response status: ${res.status}`);
+            
+            if (!res.ok) {
+                const error = await res.text();
+                console.error(`API error: ${error}`);
+                alert(`Failed to download slides: ${error}`);
+                return;
+            }
+            
+            const data = await res.json();
+            console.log('API response data:', data);
+            
+            if (data.success && data.fileURL) {
+                console.log(`Downloading file: ${data.fileURL}`);
+                // Create a temporary link to download the file
+                const link = document.createElement('a');
+                link.href = data.fileURL;
+                link.download = data.fileName || `${className}_slides.pdf`;
+                link.target = '_blank'; // Open in new tab as fallback
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                console.log('Download initiated');
+            } else {
+                console.warn('No slides available or API returned unsuccessful response');
+                alert('No slides available for download');
+            }
+        } catch (error) {
+            console.error('Error downloading slides:', error);
+            alert('Failed to download slides');
+        }
+    }
+    
     async function logout(){
         await fetch('/api/auth/logout',{method:'POST'});
         location.href='/login';
