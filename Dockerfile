@@ -1,6 +1,9 @@
 # Build stage
 FROM golang:1.24.6-alpine AS builder
 
+# Install build dependencies
+RUN apk add --no-cache gcc musl-dev
+
 WORKDIR /app
 
 # Download necessary Go modules
@@ -10,16 +13,16 @@ RUN go mod download
 # Copy the source code
 COPY . .
 
-# Build the application
-RUN CGO_ENABLED=0 GOOS=linux go build -o server .
+# Build the application with CGO enabled for SQLite
+RUN CGO_ENABLED=1 GOOS=linux go build -o server .
 
 # Final stage
 FROM alpine:latest
 
 WORKDIR /app
 
-# Install required packages
-RUN apk --no-cache add ca-certificates
+# Install runtime dependencies
+RUN apk --no-cache add ca-certificates libc6-compat
 
 # Copy the binary from builder
 COPY --from=builder /app/server .

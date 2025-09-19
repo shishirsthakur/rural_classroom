@@ -1,11 +1,14 @@
 [phases.setup]
-  nixPkgs = ['go_1_24']
+  nixPkgs = ['go_1_24', 'gcc', 'sqlite']
 
 [phases.install]
   cmds = ["go mod download"]
 
 [phases.build]
-  cmds = ["go build -o server"]
+  cmds = ["CGO_ENABLED=1 go build -o server ."]
 
-[start]
+[phases.start]
   cmd = "./server"
+
+[build.environment]
+  CGO_ENABLED = "1"
