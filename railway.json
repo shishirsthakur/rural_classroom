@@ -9,20 +9,6 @@
     "restartPolicyType": "ON_FAILURE",
     "restartPolicyMaxRetries": 10
   },
-  "checks": {
-    "healthcheck": {
-      "type": "http",
-      "path": "/",
-      "interval": 30,
-      "timeout": 5,
-      "httpHeaders": [
-        {
-          "name": "Host",
-          "value": "localhost"
-        }
-      ]
-    }
-  },
   "environments": {
     "development": {
       "deploy": {
