@@ -122,7 +122,7 @@ class RuralClassroom {
         const joinBtn = document.getElementById('joinBtn');
         if (joinBtn) {
             if (this.userRole === 'teacher') {
-                joinBtn.textContent = '🎓 Start Class';
+                joinBtn.innerHTML = '<svg  class= "icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="1.25em" height="1.25em" style="vertical-align: middle;"><path d="M11.7 2.805a.75.75 0 0 1 .6 0A60.65 60.65 0 0 1 22.83 8.72a.75.75 0 0 1-.231 1.337 49.948 49.948 0 0 0-9.902 3.912l-.003.002c-.114.06-.227.119-.34.18a.75.75 0 0 1-.707 0A50.88 50.88 0 0 0 7.5 12.173v-.224c0-.131.067-.248.172-.311a54.615 54.615 0 0 1 4.653-2.52.75.75 0 0 0-.65-1.352 56.123 56.123 0 0 0-4.78 2.589 1.858 1.858 0 0 0-.859 1.228 49.803 49.803 0 0 0-4.634-1.527.75.75 0 0 1-.231-1.337A60.653 60.653 0 0 1 11.7 2.805Z"/><path d="M13.06 15.473a48.45 48.45 0 0 1 7.666-3.282c.134 1.414.22 2.843.255 4.284a.75.75 0 0 1-.46.711 47.87 47.87 0 0 0-8.105 4.342.75.75 0 0 1-.832 0 47.87 47.87 0 0 0-8.104-4.342.75.75 0 0 1-.461-.71c.035-1.442.121-2.87.255-4.286.921.304 1.83.634 2.726.99v1.27a1.5 1.5 0 0 0-.14 2.508c-.09.38-.222.753-.397 1.11.452.213.901.434 1.346.66a6.727 6.727 0 0 0 .551-1.607 1.5 1.5 0 0 0 .14-2.67v-.645a48.549 48.549 0 0 1 3.44 1.667 2.25 2.25 0 0 0 2.12 0Z"/><path d="M4.462 19.462c.42-.419.753-.89 1-1.395.453.214.902.435 1.347.662a6.742 6.742 0 0 1-1.286 1.794.75.75 0 0 1-1.06-1.06Z"/></svg> Start Class';
                 joinBtn.style.background = '#2e7d32';
                 joinBtn.style.color = 'white';
             } else {
@@ -166,7 +166,7 @@ class RuralClassroom {
         
         if (joinBtn) {
             if (this.userRole === 'teacher') {
-                joinBtn.textContent = '🎓 Start Class';
+                joinBtn.innerHTML = '<svg class="icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="1.25em" height="1.25em" style="vertical-align: middle;"><path d="M11.7 2.805a.75.75 0 0 1 .6 0A60.65 60.65 0 0 1 22.83 8.72a.75.75 0 0 1-.231 1.337 49.948 49.948 0 0 0-9.902 3.912l-.003.002c-.114.06-.227.119-.34.18a.75.75 0 0 1-.707 0A50.88 50.88 0 0 0 7.5 12.173v-.224c0-.131.067-.248.172-.311a54.615 54.615 0 0 1 4.653-2.52.75.75 0 0 0-.65-1.352 56.123 56.123 0 0 0-4.78 2.589 1.858 1.858 0 0 0-.859 1.228 49.803 49.803 0 0 0-4.634-1.527.75.75 0 0 1-.231-1.337A60.653 60.653 0 0 1 11.7 2.805Z"/><path d="M13.06 15.473a48.45 48.45 0 0 1 7.666-3.282c.134 1.414.22 2.843.255 4.284a.75.75 0 0 1-.46.711 47.87 47.87 0 0 0-8.105 4.342.75.75 0 0 1-.832 0 47.87 47.87 0 0 0-8.104-4.342.75.75 0 0 1-.461-.71c.035-1.442.121-2.87.255-4.286.921.304 1.83.634 2.726.99v1.27a1.5 1.5 0 0 0-.14 2.508c-.09.38-.222.753-.397 1.11.452.213.901.434 1.346.66a6.727 6.727 0 0 0 .551-1.607 1.5 1.5 0 0 0 .14-2.67v-.645a48.549 48.549 0 0 1 3.44 1.667 2.25 2.25 0 0 0 2.12 0Z"/><path d="M4.462 19.462c.42-.419.753-.89 1-1.395.453.214.902.435 1.347.662a6.742 6.742 0 0 1-1.286 1.794.75.75 0 0 1-1.06-1.06Z"/></svg> Start Class';
                 joinBtn.style.display = 'inline-flex';
                 joinBtn.style.visibility = 'visible';
                 joinBtn.style.background = '#2e7d32';
@@ -183,7 +183,7 @@ class RuralClassroom {
         if (this.userRole === 'teacher') {
             document.getElementById('teacherControls').style.display = 'flex';
             const audioBtn = document.getElementById('audioToggleBtn');
-            audioBtn.textContent = '📢 Start Broadcasting';
+            audioBtn.innerHTML = '<svg class="icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="22" height="22" style="vertical-align: middle; margin-right: 6px;"><path d="M16.881 4.345A23.112 23.112 0 0 1 8.25 6H7.5a5.25 5.25 0 0 0-.88 10.427 21.593 21.593 0 0 0 1.378 3.94c.464 1.004 1.674 1.32 2.582.796l.657-.379c.88-.508 1.165-1.593.772-2.468a17.116 17.116 0 0 1-.628-1.607c1.918.258 3.76.75 5.5 1.446A21.727 21.727 0 0 0 18 11.25c0-2.414-.393-4.735-1.119-6.905ZM18.26 3.74a23.22 23.22 0 0 1 1.24 7.51 23.22 23.22 0 0 1-1.41 7.992.75.75 0 1 0 1.409.516 24.555 24.555 0 0 0 1.415-6.43 2.992 2.992 0 0 0 .836-2.078c0-.807-.319-1.54-.836-2.078a24.65 24.65 0 0 0-1.415-6.43.75.75 0 1 0-1.409.516c.059.16.116.321.17.483Z"/></svg>';
 
 
             // Upload slides controls
@@ -239,7 +239,7 @@ class RuralClassroom {
             this.setupPollControls();
         } else {
             const audioBtn = document.getElementById('audioToggleBtn');
-            audioBtn.textContent = '🎤Mic Off';
+            audioBtn.innerHTML = '<i class="fa-solid fa-microphone-slash icon-grey"></i>Mic Off';
         }
 
 
@@ -336,7 +336,7 @@ class RuralClassroom {
                 this.audioEnabled = true;
 
                 if (audioBtn) {
-                    audioBtn.textContent = '📢 Broadcasting';
+                    audioBtn.innerHTML = '<svg class= "icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="20" height="20" style="vertical-align: middle; margin-right: 6px;"><path d="M16.881 4.345A23.112 23.112 0 0 1 8.25 6H7.5a5.25 5.25 0 0 0-.88 10.427 21.593 21.593 0 0 0 1.378 3.94c.464 1.004 1.674 1.32 2.582.796l.657-.379c.88-.508 1.165-1.593.772-2.468a17.116 17.116 0 0 1-.628-1.607c1.918.258 3.76.75 5.5 1.446A21.727 21.727 0 0 0 18 11.25c0-2.414-.393-4.735-1.119-6.905ZM18.26 3.74a23.22 23.22 0 0 1 1.24 7.51 23.22 23.22 0 0 1-1.41 7.992.75.75 0 1 0 1.409.516 24.555 24.555 0 0 0 1.415-6.43 2.992 2.992 0 0 0 .836-2.078c0-.807-.319-1.54-.836-2.078a24.65 24.65 0 0 0-1.415-6.43.75.75 0 1 0-1.409.516c.059.16.116.321.17.483Z"/></svg>';
                     audioBtn.style.backgroundColor = '#4CAF50';
                     audioBtn.classList.add('active');
                 }
@@ -348,7 +348,7 @@ class RuralClassroom {
             } catch (error) {
                 console.error('❌ Failed to start teacher broadcast:', error);
                 if (audioBtn) {
-                    audioBtn.textContent = '📢 Broadcast Failed';
+                    audioBtn.innerHTML = '<svg class = "icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="20" height="20" style="vertical-align: middle; margin-right: 6px;"><path d="M16.881 4.345A23.112 23.112 0 0 1 8.25 6H7.5a5.25 5.25 0 0 0-.88 10.427 21.593 21.593 0 0 0 1.378 3.94c.464 1.004 1.674 1.32 2.582.796l.657-.379c.88-.508 1.165-1.593.772-2.468a17.116 17.116 0 0 1-.628-1.607c1.918.258 3.76.75 5.5 1.446A21.727 21.727 0 0 0 18 11.25c0-2.414-.393-4.735-1.119-6.905ZM18.26 3.74a23.22 23.22 0 0 1 1.24 7.51 23.22 23.22 0 0 1-1.41 7.992.75.75 0 1 0 1.409.516 24.555 24.555 0 0 0 1.415-6.43 2.992 2.992 0 0 0 .836-2.078c0-.807-.319-1.54-.836-2.078a24.65 24.65 0 0 0-1.415-6.43.75.75 0 1 0-1.409.516c.059.16.116.321.17.483Z"/></svg> Broadcast Failed';
                     audioBtn.style.backgroundColor = '#f44336';
                 }
                 this.addChatMessage('System', 'Failed to access microphone for broadcasting', 'error');
@@ -356,7 +356,7 @@ class RuralClassroom {
         } else {
             this.stopTeacherBroadcast();
             if (audioBtn) {
-                audioBtn.textContent = '📢 Start Broadcasting';
+                audioBtn.innerHTML = '<svg class = "icon=grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="20" height="20" style="vertical-align: middle; margin-right: 6px;"><path d="M16.881 4.345A23.112 23.112 0 0 1 8.25 6H7.5a5.25 5.25 0 0 0-.88 10.427 21.593 21.593 0 0 0 1.378 3.94c.464 1.004 1.674 1.32 2.582.796l.657-.379c.88-.508 1.165-1.593.772-2.468a17.116 17.116 0 0 1-.628-1.607c1.918.258 3.76.75 5.5 1.446A21.727 21.727 0 0 0 18 11.25c0-2.414-.393-4.735-1.119-6.905ZM18.26 3.74a23.22 23.22 0 0 1 1.24 7.51 23.22 23.22 0 0 1-1.41 7.992.75.75 0 1 0 1.409.516 24.555 24.555 0 0 0 1.415-6.43 2.992 2.992 0 0 0 .836-2.078c0-.807-.319-1.54-.836-2.078a24.65 24.65 0 0 0-1.415-6.43.75.75 0 1 0-1.409.516c.059.16.116.321.17.483Z"/></svg>';
                 audioBtn.style.backgroundColor = '#666';
                 audioBtn.classList.remove('active');
             }
@@ -388,7 +388,7 @@ class RuralClassroom {
                 this.audioEnabled = true;
 
                 if (audioBtn) {
-                    audioBtn.textContent = '🎤 My Mic On';
+                    audioBtn.innerHTML = '<i class="fa-solid fa-microphone icon-grey"></i> My Mic On';
                     audioBtn.style.backgroundColor = '#4CAF50';
                     audioBtn.classList.add('active');
                 }
@@ -406,7 +406,7 @@ class RuralClassroom {
             } catch (error) {
                 console.error('❌ Failed to enable student microphone:', error);
                 if (audioBtn) {
-                    audioBtn.textContent = '🎤 Mic Failed';
+                    audioBtn.innerHTML = '<i class="fa-solid fa-microphone-slash icon-grey"></i> Mic Failed';
                     audioBtn.style.backgroundColor = '#f44336';
                 }
                 this.addChatMessage('System', 'Failed to access your microphone', 'error');
@@ -420,7 +420,7 @@ class RuralClassroom {
             this.audioEnabled = false;
 
             if (audioBtn) {
-                audioBtn.textContent = '🎤 My Mic Off';
+                audioBtn.innerHTML = '<i class="fa-solid fa-microphone-slash icon-grey"></i> My Mic Off';
                 audioBtn.style.backgroundColor = '#666';
                 audioBtn.classList.remove('active');
             }
@@ -456,11 +456,11 @@ class RuralClassroom {
                 console.log(`✅ Attempt ${attempt}: Microphone access granted`);
                 if (this.userRole === 'teacher') {
                     this.teacherBroadcasting = true;
-                    if (audioBtn) audioBtn.textContent = '📢 Broadcasting';
+                    if (audioBtn) audioBtn.innerHTML = '<svg class = "icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="20" height="20" style="vertical-align: middle; margin-right: 6px;"><path d="M16.881 4.345A23.112 23.112 0 0 1 8.25 6H7.5a5.25 5.25 0 0 0-.88 10.427 21.593 21.593 0 0 0 1.378 3.94c.464 1.004 1.674 1.32 2.582.796l.657-.379c.88-.508 1.165-1.593.772-2.468a17.116 17.116 0 0 1-.628-1.607c1.918.258 3.76.75 5.5 1.446A21.727 21.727 0 0 0 18 11.25c0-2.414-.393-4.735-1.119-6.905ZM18.26 3.74a23.22 23.22 0 0 1 1.24 7.51 23.22 23.22 0 0 1-1.41 7.992.75.75 0 1 0 1.409.516 24.555 24.555 0 0 0 1.415-6.43 2.992 2.992 0 0 0 .836-2.078c0-.807-.319-1.54-.836-2.078a24.65 24.65 0 0 0-1.415-6.43.75.75 0 1 0-1.409.516c.059.16.116.321.17.483Z"/></svg>';
                     this.sendWSMessage('teacher-audio-toggle', { enabled: true });
                 } else {
                     this.studentMicEnabled = true;
-                    if (audioBtn) audioBtn.textContent = '🎤 My Mic On';
+                    if (audioBtn) audioBtn.innerHTML = '<i class="fa-solid fa-microphone icon-grey"></i> My Mic On';
                     this.sendWSMessage('student-mic-toggle', { enabled: true });
                 }
                 this.audioEnabled = true;
@@ -471,7 +471,7 @@ class RuralClassroom {
                 console.error(`❌ Attempt ${attempt} failed:`, error);
                 if (attempt === maxAttempts) {
                     if (audioBtn) {
-                        audioBtn.textContent = this.userRole === 'teacher' ? '📢 Broadcast Failed' : '🎤 Mic Failed';
+                        audioBtn.innerHTML = this.userRole === 'teacher' ? '<svg class = "icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="20" height="20" style="vertical-align: middle; margin-right: 6px;"><path d="M16.881 4.345A23.112 23.112 0 0 1 8.25 6H7.5a5.25 5.25 0 0 0-.88 10.427 21.593 21.593 0 0 0 1.378 3.94c.464 1.004 1.674 1.32 2.582.796l.657-.379c.88-.508 1.165-1.593.772-2.468a17.116 17.116 0 0 1-.628-1.607c1.918.258 3.76.75 5.5 1.446A21.727 21.727 0 0 0 18 11.25c0-2.414-.393-4.735-1.119-6.905ZM18.26 3.74a23.22 23.22 0 0 1 1.24 7.51 23.22 23.22 0 0 1-1.41 7.992.75.75 0 1 0 1.409.516 24.555 24.555 0 0 0 1.415-6.43 2.992 2.992 0 0 0 .836-2.078c0-.807-.319-1.54-.836-2.078a24.65 24.65 0 0 0-1.415-6.43.75.75 0 1 0-1.409.516c.059.16.116.321.17.483Z"/></svg> Broadcast Failed' : '<i class="fa-solid fa-microphone-slash icon-grey"></i> Mic Failed';
                         audioBtn.classList.remove('active');
                     }
                     this.addChatMessage('System', `Failed to access microphone after ${maxAttempts} attempts. Please check permissions and try again.`, 'error');
@@ -1101,7 +1101,7 @@ class RuralClassroom {
                             this.stopTeacherBroadcast();
                             const audioBtn = document.getElementById('audioToggleBtn');
                             if (audioBtn) {
-                                audioBtn.textContent = '📢 Permission Lost';
+                                audioBtn.innerHTML = '<svg class = "icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="20" height="20" style="vertical-align: middle; margin-right: 6px;"><path d="M16.881 4.345A23.112 23.112 0 0 1 8.25 6H7.5a5.25 5.25 0 0 0-.88 10.427 21.593 21.593 0 0 0 1.378 3.94c.464 1.004 1.674 1.32 2.582.796l.657-.379c.88-.508 1.165-1.593.772-2.468a17.116 17.116 0 0 1-.628-1.607c1.918.258 3.76.75 5.5 1.446A21.727 21.727 0 0 0 18 11.25c0-2.414-.393-4.735-1.119-6.905ZM18.26 3.74a23.22 23.22 0 0 1 1.24 7.51 23.22 23.22 0 0 1-1.41 7.992.75.75 0 1 0 1.409.516 24.555 24.555 0 0 0 1.415-6.43 2.992 2.992 0 0 0 .836-2.078c0-.807-.319-1.54-.836-2.078a24.65 24.65 0 0 0-1.415-6.43.75.75 0 1 0-1.409.516c.059.16.116.321.17.483Z"/></svg> Permission Lost';
                                 audioBtn.style.backgroundColor = '#f44336';
                             }
                             this.addChatMessage('System', 'Microphone permission lost - broadcasting stopped', 'error');
@@ -1431,7 +1431,7 @@ class RuralClassroom {
         if (joinBtn) {
             joinBtn.style.display = 'inline-flex';
             joinBtn.disabled = false;
-            joinBtn.textContent = this.userRole === 'teacher' ? '🎓 Start Class' : '🚀 Join Class';
+            joinBtn.innerHTML = this.userRole === 'teacher' ? '<svg class = "icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="22" height="22" style="vertical-align: middle;"><path d="M11.7 2.805a.75.75 0 0 1 .6 0A60.65 60.65 0 0 1 22.83 8.72a.75.75 0 0 1-.231 1.337 49.948 49.948 0 0 0-9.902 3.912l-.003.002c-.114.06-.227.119-.34.18a.75.75 0 0 1-.707 0A50.88 50.88 0 0 0 7.5 12.173v-.224c0-.131.067-.248.172-.311a54.615 54.615 0 0 1 4.653-2.52.75.75 0 0 0-.65-1.352 56.123 56.123 0 0 0-4.78 2.589 1.858 1.858 0 0 0-.859 1.228 49.803 49.803 0 0 0-4.634-1.527.75.75 0 0 1-.231-1.337A60.653 60.653 0 0 1 11.7 2.805Z"/><path d="M13.06 15.473a48.45 48.45 0 0 1 7.666-3.282c.134 1.414.22 2.843.255 4.284a.75.75 0 0 1-.46.711 47.87 47.87 0 0 0-8.105 4.342.75.75 0 0 1-.832 0 47.87 47.87 0 0 0-8.104-4.342.75.75 0 0 1-.461-.71c.035-1.442.121-2.87.255-4.286.921.304 1.83.634 2.726.99v1.27a1.5 1.5 0 0 0-.14 2.508c-.09.38-.222.753-.397 1.11.452.213.901.434 1.346.66a6.727 6.727 0 0 0 .551-1.607 1.5 1.5 0 0 0 .14-2.67v-.645a48.549 48.549 0 0 1 3.44 1.667 2.25 2.25 0 0 0 2.12 0Z"/><path d="M4.462 19.462c.42-.419.753-.89 1-1.395.453.214.902.435 1.347.662a6.742 6.742 0 0 1-1.286 1.794.75.75 0 0 1-1.06-1.06Z"/></svg> Start Class' : '🚀 Join Class';
         }
         if (endClassBtn) endClassBtn.style.display = 'none';
         if (leaveClassBtn) leaveClassBtn.style.display = 'none';
@@ -1449,7 +1449,7 @@ class RuralClassroom {
         
         // Reset audio button
         if (audioBtn) {
-            audioBtn.textContent = this.userRole === 'teacher' ? '📢 Start Broadcasting' : '🎤 My Mic Off';
+            audioBtn.innerHTML = this.userRole === 'teacher' ? '<svg class = "icon-grey broadcastBtn" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="20" height="20" style="vertical-align: middle; margin-right: 6px;"><path d="M16.881 4.345A23.112 23.112 0 0 1 8.25 6H7.5a5.25 5.25 0 0 0-.88 10.427 21.593 21.593 0 0 0 1.378 3.94c.464 1.004 1.674 1.32 2.582.796l.657-.379c.88-.508 1.165-1.593.772-2.468a17.116 17.116 0 0 1-.628-1.607c1.918.258 3.76.75 5.5 1.446A21.727 21.727 0 0 0 18 11.25c0-2.414-.393-4.735-1.119-6.905ZM18.26 3.74a23.22 23.22 0 0 1 1.24 7.51 23.22 23.22 0 0 1-1.41 7.992.75.75 0 1 0 1.409.516 24.555 24.555 0 0 0 1.415-6.43 2.992 2.992 0 0 0 .836-2.078c0-.807-.319-1.54-.836-2.078a24.65 24.65 0 0 0-1.415-6.43.75.75 0 1 0-1.409.516c.059.16.116.321.17.483Z"/></svg>' : '<i class="fa-solid fa-microphone-slash icon-grey"></i> My Mic Off';
             audioBtn.style.backgroundColor = '#666';
             audioBtn.classList.remove('active');
         }
@@ -2071,7 +2071,7 @@ class RuralClassroom {
                 this.addChatMessage('System', `${result.fileName} uploaded successfully`, 'success');
             }
             if (uploadBtn) {
-                uploadBtn.textContent = '📁 Upload Slides';
+                uploadBtn.innerHTML = '<svg class = "icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="20" height="20"><path d="M19.5 21a3 3 0 0 0 3-3v-4.5a3 3 0 0 0-3-3h-15a3 3 0 0 0-3 3V18a3 3 0 0 0 3 3h15ZM1.5 10.146V6a3 3 0 0 1 3-3h5.379a2.25 2.25 0 0 1 1.59.659l2.122 2.121c.14.141.331.22.53.22H19.5a3 3 0 0 1 3 3v1.146A4.483 4.483 0 0 0 19.5 9h-15a4.483 4.483 0 0 0-3 1.146Z"/></svg> Upload Slides';
                 uploadBtn.disabled = false;
             }
         } catch (error) {
@@ -2079,7 +2079,7 @@ class RuralClassroom {
             this.addChatMessage('System', 'Upload failed', 'error');
             const uploadBtn = document.getElementById('uploadBtn');
             if (uploadBtn) {
-                uploadBtn.textContent = '📁 Upload Slides';
+                uploadBtn.innerHTML = '<svg class = "icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="20" height="20"><path d="M19.5 21a3 3 0 0 0 3-3v-4.5a3 3 0 0 0-3-3h-15a3 3 0 0 0-3 3V18a3 3 0 0 0 3 3h15ZM1.5 10.146V6a3 3 0 0 1 3-3h5.379a2.25 2.25 0 0 1 1.59.659l2.122 2.121c.14.141.331.22.53.22H19.5a3 3 0 0 1 3 3v1.146A4.483 4.483 0 0 0 19.5 9h-15a4.483 4.483 0 0 0-3 1.146Z"/></svg> Upload Slides';
                 uploadBtn.disabled = false;
             }
         }
@@ -2129,7 +2129,7 @@ class RuralClassroom {
     toggleMute() {
         this.isMuted = !this.isMuted;
         const muteBtn = document.getElementById('muteBtn');
-        if (muteBtn) muteBtn.textContent = this.isMuted ? '🔇 Mute' : '🎤 Unmute';
+        if (muteBtn) muteBtn.innerHTML = this.isMuted ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="22" height="22" style="vertical-align: middle;"><path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM17.78 9.22a.75.75 0 1 0-1.06 1.06L18.44 12l-1.72 1.72a.75.75 0 1 0 1.06 1.06l1.72-1.72 1.72 1.72a.75.75 0 1 0 1.06-1.06L20.56 12l1.72-1.72a.75.75 0 1 0-1.06-1.06l-1.72 1.72-1.72-1.72Z"/></svg> Mute' : '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="22" height="22" style="vertical-align: middle;"><path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM18.584 5.106a.75.75 0 0 1 1.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 0 1-1.06-1.06 8.25 8.25 0 0 0 0-11.668.75.75 0 0 1 0-1.06Z"/><path d="M15.932 7.757a.75.75 0 0 1 1.061 0 6 6 0 0 1 0 8.486.75.75 0 0 1-1.06-1.061 4.5 4.5 0 0 0 0-6.364.75.75 0 0 1 0-1.06Z"/></svg> Unmute';
         this.sendWSMessage('mute-status', { muted: this.isMuted });
     }
 
@@ -2144,13 +2144,13 @@ class RuralClassroom {
         const volumeBtn = document.getElementById('volumeBtn');
         if (volumeBtn) {
             if (this.volume === 0) {
-                volumeBtn.textContent = '🔇';
+                volumeBtn.innerHTML = '<svg class = "icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="22" height="22" style="vertical-align: middle;"><path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM17.78 9.22a.75.75 0 1 0-1.06 1.06L18.44 12l-1.72 1.72a.75.75 0 1 0 1.06 1.06l1.72-1.72 1.72 1.72a.75.75 0 1 0 1.06-1.06L20.56 12l1.72-1.72a.75.75 0 1 0-1.06-1.06l-1.72 1.72-1.72-1.72Z"/></svg>';
             } else if (this.volume < 30) {
-                volumeBtn.textContent = '🔈';
+                volumeBtn.innerHTML = '<svg class = "icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="22" height="22"><path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.5A3 3 0 0 0 1.5 10.5v3A3 3 0 0 0 4.5 16.5h1.94l4.5 4.5c.944.944 2.56.275 2.56-1.06V4.06Z"/></svg>';
             } else if (this.volume < 70) {
-                volumeBtn.textContent = '🔉';
+                volumeBtn.innerHTML = '<svg class = "icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="22" height="22"><path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.5A3 3 0 0 0 1.5 10.5v3A3 3 0 0 0 4.5 16.5h1.94l4.5 4.5c.944.944 2.56.275 2.56-1.06V4.06Z"/><path d="M15.932 7.757a.75.75 0 0 1 1.061 0 6 6 0 0 1 0 8.486.75.75 0 0 1-1.06-1.061 4.5 4.5 0 0 0 0-6.364.75.75 0 0 1 0-1.06Z"/></svg>';
             } else {
-                volumeBtn.textContent = '🔊';
+                volumeBtn.innerHTML = '<svg class = "icon-grey" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="22" height="22"><path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.5A3 3 0 0 0 1.5 10.5v3A3 3 0 0 0 4.5 16.5h1.94l4.5 4.5c.944.944 2.56.275 2.56-1.06V4.06Z"/><path d="M15.932 7.757a.75.75 0 0 1 1.061 0 6 6 0 0 1 0 8.486.75.75 0 0 1-1.06-1.061 4.5 4.5 0 0 0 0-6.364.75.75 0 0 1 0-1.06Z"/><path d="M18.584 5.106a.75.75 0 0 1 1.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 0 1-1.06-1.06 8.25 8.25 0 0 0 0-11.668.75.75 0 0 1 0-1.06Z"/></svg>';
             }
         }
         this.saveToStorage();
