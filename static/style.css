@@ -1,4 +1,4 @@
-/* Rural Classroom - Full Screen Slides Layout with Audio Chat */
+
 
 * {
     margin: 0;
@@ -14,7 +14,7 @@ body {
     color: #e0e0e0;
 }
 
-/* Main Grid Layout - Optimized for Full Screen Slides */
+/* Main Grid Layout*/
 .app-container {
     display: grid;
     grid-template-areas:
@@ -27,7 +27,7 @@ body {
     gap: 0;
 }
 
-/* ✅ FIXED: Z-Index Hierarchy for Proper Layering */
+/* PDF layering*/
 .header {
     grid-area: header;
     background: #2d2d2d;
@@ -71,7 +71,7 @@ body {
     min-width: 200px;
 }
 
-/* Deployment-specific button visibility fixes */
+/* Deployment-specific button visibility */
 #joinBtn {
     display: inline-flex !important;
     visibility: visible !important;
@@ -142,7 +142,7 @@ button:hover, .btn:hover {
     cursor: not-allowed;
 }
 
-/* Main Slide Area - FULL SCREEN OPTIMIZED */
+/* Main Slide Area*/
 .main-content {
     grid-area: main;
     background: #1e1e1e;
@@ -217,7 +217,7 @@ button:hover, .btn:hover {
     z-index: 30;
 }
 
-/* Chat Sidebar - Right */
+/* Chat Sidebar */
 .chat-sidebar {
     grid-area: chat;
     background: #2d2d2d;
@@ -333,7 +333,7 @@ button:hover, .btn:hover {
 .side-rail-btn:focus { outline: none; }
 .side-rail-btn:focus-visible { outline: 2px solid #1976d2; outline-offset: 2px; }
 
-/* When chat collapsed, main area should expand visually (grid stays but content centered) */
+/* When chat collapsed, main area expands*/
 .chat-collapsed .slide-container {
     padding-right: 12px;
 }
@@ -375,7 +375,7 @@ button:hover, .btn:hover {
     overflow-x: hidden;
     padding: 16px;
     background: #1e1e1e;
-    height: 0; /* Force flex item to respect container height */
+    height: 0; /* Force flex item wrt container height */
 }
 
 .chat-messages::-webkit-scrollbar {
@@ -480,7 +480,7 @@ button:hover, .btn:hover {
     cursor: not-allowed;
 }
 
-/* ✅ FIXED: Player Controls with Highest Z-Index */
+/*Player Controls*/
 .player-controls {
     grid-area: controls;
     background: #2d2d2d;
@@ -490,17 +490,17 @@ button:hover, .btn:hover {
     padding: 0 24px;
     color: #e0e0e0;
     position: relative;
-    z-index: 1000; /* ✅ Highest z-index to stay on top */
+    z-index: 1000; 
     border-top: 1px solid #404040;
     box-shadow: 0 -2px 4px rgba(0,0,0,0.3);
 }
 
-/* ✅ FIXED: Annotation Canvas Z-Index */
+/*Annotation Canvas*/
 #annotationCanvas {
     position: absolute;
     top: 0;
     left: 0;
-    z-index: 20; /* ✅ Above slides, below controls */
+    z-index: 20; 
     cursor: default;
 }
 
@@ -630,7 +630,7 @@ button:hover, .btn:hover {
     cursor: pointer;
 }
 
-/* ✅ NEW: Audio Controls Styling */
+/*Audio Controls Styling */
 .audio-controls {
     display: flex;
     gap: 8px;
@@ -681,13 +681,13 @@ button:hover, .btn:hover {
     background: #00796b;
 }
 
-/* ✅ FIXED: Teacher Controls Z-Index */
+/*Teacher Controls*/
 .teacher-controls {
     display: flex;
     gap: 8px;
     margin-left: 24px;
     position: relative;
-    z-index: 1001; /* ✅ Even higher than player controls */
+    z-index: 1001; 
 }
 
 .btn-teacher {
@@ -705,7 +705,7 @@ button:hover, .btn:hover {
     background: #2e7d32;
 }
 
-/* Enhanced pen toggle button */
+/*Pen toggle button*/
 #penToggleBtn {
     font-size: 20px;
     min-width: 48px;
@@ -723,7 +723,7 @@ button:hover, .btn:hover {
     background: #cc3333;
 }
 
-/* ✅ NEW: Audio Status Indicators */
+/* Audio Status Indicators */
 .peer-audio-indicator {
     display: inline-block;
     width: 8px;
@@ -753,7 +753,7 @@ button:hover, .btn:hover {
     color: #4CAF50;
 }
 
-/* ✅ FIXED: Annotation Settings Popup with Proper Z-Index */
+/*Annotation Settings Popup*/
 .annotation-settings-popup {
     width: 280px;
     padding: 20px;
@@ -765,22 +765,22 @@ button:hover, .btn:hover {
     color: #e0e0e0;
 }
 
-/* ✅ FIXED: Better popup positioning that doesn't interfere */
+/* Popup positioning*/
 #annotationPopup[popover] {
     position: fixed;
-    top: 25%; /* ✅ Higher position to avoid bottom controls */
+    top: 25%; 
     left: 50%;
     transform: translateX(-50%);
     background: #2d2d2d;
     border-radius: 12px;
     box-shadow: 0 8px 32px rgba(0,0,0,0.4);
     border: 1px solid #555;
-    z-index: 500; /* ✅ Below controls */
+    z-index: 500; 
     max-height: 55vh;
     overflow-y: auto;
 }
 
-/* ✅ ADD: Popup backdrop to prevent interference */
+
 #annotationPopup[popover]::backdrop {
     background-color: rgba(0, 0, 0, 0.1);
     z-index: 499;
@@ -839,7 +839,7 @@ button:hover, .btn:hover {
     color: white;
 }
 
-/* ✅ UPDATED: Only hide color group for eraser, not size */
+/*Hide color group for eraser*/
 #colorGroup.hidden {
     display: none;
 }
@@ -872,7 +872,7 @@ button:hover, .btn:hover {
     transform: scale(1.1);
 }
 
-/* Size Slider (replaces opacity) */
+/* Size Slider*/
 #popupSize {
     width: 100%;
     height: 6px;
@@ -998,7 +998,7 @@ button:hover, .btn:hover {
     to { transform: translateY(0); }
 }
 
-/* Landscape Optimization - FULL SCREEN SLIDES */
+/* Landscape Optimization*/
 @media screen and (orientation: landscape) {
     .app-container {
         grid-template-columns: 1fr 280px;
@@ -1046,7 +1046,7 @@ button:hover, .btn:hover {
     }
 }
 
-/* Mobile Portrait - Responsive Stack */
+/* Mobile Portrait*/
 @media (max-width: 768px) {
     .app-container {
         grid-template-areas:
@@ -1090,8 +1090,7 @@ button:hover, .btn:hover {
 
     .player-controls {
         padding: 0 16px;
-        z-index: 1500; /* ✅ Even higher on mobile */
-    }
+        z-index: 1500;
 
     .progress-area {
         margin: 0 16px;
@@ -1101,7 +1100,7 @@ button:hover, .btn:hover {
         margin-left: 16px;
     }
 
-    /* ✅ NEW: Mobile audio controls */
+    /*Mobile audio controls */
     .audio-controls {
         margin-left: 8px;
     }
@@ -1125,7 +1124,7 @@ button:hover, .btn:hover {
         padding: 8px 10px;
     }
 
-    /* ✅ ADD: Mobile-specific popup fixes */
+    /*Mobile-specific popup fixes */
     .annotation-settings-popup {
         width: 90vw;
         max-width: 320px;
@@ -1167,7 +1166,7 @@ button:hover, .btn:hover {
         margin: 0 12px;
     }
 
-    /* ✅ NEW: Extra small mobile audio controls */
+    /*Small mobile audio controls */
     #audioToggleBtn {
         font-size: 10px;
         min-width: 70px;
@@ -1296,7 +1295,7 @@ button:hover, .btn:hover {
     border: 2px solid #e0e0e0;
 }
 
-/* New horizontal poll display at bottom */
+/*Horizontal poll display at bottom */
 .poll-display-bottom {
     position: absolute;
     bottom: 20px;

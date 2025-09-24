@@ -341,7 +341,7 @@ func broadcastPeerList(room *Room) {
 
 func handleTeacherAudioToggle(room *Room, peer *Peer, data interface{}) {
 	if !peer.IsTeacher {
-		log.Printf("❌ Non-teacher tried to toggle broadcasting: %s", peer.ID)
+		log.Printf("Non-teacher tried to toggle broadcasting: %s", peer.ID)
 		return
 	}
 	audioData := data.(map[string]interface{})
@@ -368,7 +368,7 @@ func handleTeacherAudioToggle(room *Room, peer *Peer, data interface{}) {
 
 func handleStudentMicToggle(room *Room, peer *Peer, data interface{}) {
 	if peer.IsTeacher {
-		log.Printf("❌ Teacher tried to use student mic toggle: %s", peer.ID)
+		log.Printf("Teacher has visible student mic toggle: %s", peer.ID)
 		return
 	}
 	audioData := data.(map[string]interface{})
@@ -393,7 +393,7 @@ func handleWebRTCOffer(room *Room, fromPeer *Peer, data interface{}) {
 		}
 		targetPeer.Conn.WriteJSON(broadcastMessage)
 	} else {
-		log.Printf("❌ Target peer %s not found", targetPeerID)
+		log.Printf("Target peer %s not found", targetPeerID)
 	}
 	room.mu.RUnlock()
 }
@@ -415,7 +415,7 @@ func handleWebRTCAnswer(room *Room, fromPeer *Peer, data interface{}) {
 		}
 		targetPeer.Conn.WriteJSON(broadcastMessage)
 	} else {
-		log.Printf("❌ Target peer %s not found", targetPeerID)
+		log.Printf("Target peer %s not found", targetPeerID)
 	}
 	room.mu.RUnlock()
 }
@@ -434,35 +434,35 @@ func handleWebRTCIceCandidate(room *Room, fromPeer *Peer, data interface{}) {
 		}
 		targetPeer.Conn.WriteJSON(broadcastMessage)
 	} else {
-		log.Printf("❌ Target peer %s not found for ICE candidate", targetPeerID)
+		log.Printf("Target peer %s not found for ICE candidate", targetPeerID)
 	}
 	room.mu.RUnlock()
 }
 
-// Clear temporary data for a room, preserving slides and attendance
+// Clear temporary data for a room, slides and attendance are preserved
 func clearRoomData(roomID string) {
 	// Only clear temporary data like annotations and chat messages
 	db.Where("room_id = ?", roomID).Delete(&Annotation{})
 	db.Where("room_id = ?", roomID).Delete(&ChatMessage{})
 
-	log.Printf("🧹 Cleared temporary data for room %s (preserved slides and attendance)", roomID)
+	log.Printf("Cleared temporary data for room %s (slides and attendance are preserved)", roomID)
 }
 
 func handleEndClass(room *Room, peer *Peer, data interface{}) {
 	if !peer.IsTeacher {
-		log.Printf("❌ Non-teacher tried to end class: %s", peer.ID)
+		log.Printf("Non-teacher tried to end class: %s", peer.ID)
 		return
 	}
 
 	log.Printf("🛑 Teacher %s ending class", peer.ID)
 
-	// Get class ID before doing anything else
+	// Get class ID
 	room.mu.RLock()
 	classID := room.ClassID
 	roomID := room.ID
 	room.mu.RUnlock()
 
-	// Broadcast end class message to all students
+	// Broadcast end class message
 	endClassMessage := Message{
 		Type: "class-ended", Role: "system",
 		Data: map[string]interface{}{
@@ -473,7 +473,7 @@ func handleEndClass(room *Room, peer *Peer, data interface{}) {
 	}
 
 	room.mu.RLock()
-	// Send end class message to all students
+	// Send end class message to students
 	for _, otherPeer := range room.Peers {
 		if !otherPeer.IsTeacher {
 			if err := otherPeer.Conn.WriteJSON(endClassMessage); err != nil {
@@ -487,15 +487,15 @@ func handleEndClass(room *Room, peer *Peer, data interface{}) {
 	if classID > 0 {
 		// Mark the class as not live
 		db.Model(&Class{}).Where("id = ?", classID).Update("is_live", false)
-		
+
 		// Update attendance records with end time
 		db.Model(&ClassAttendance{}).
 			Where("class_id = ? AND attended_time = 0", classID).
 			Update("attended_time", time.Now().Unix())
 
-		log.Printf("✅ Marked class %d as ended and updated attendance records", classID)
+		log.Printf("Marked class %d as ended and updated attendance records", classID)
 
-		// Ensure all slides for this room are properly associated with the class
+		// Ensure all slides for this room are associated with the class
 		db.Model(&SlideData{}).
 			Where("room_id = ? AND class_id = 0", roomID).
 			Update("class_id", classID)
@@ -510,22 +510,22 @@ func handleEndClass(room *Room, peer *Peer, data interface{}) {
 		}
 	}
 
-	// Reset room state but keep the ClassID for future reference
+	// Reset room state, keep class id for slide and lecture download
 	room.CurrentSlide = 1
 	room.SlideImages = []string{}
 	room.AnnotationData = make(map[int]string)
 	room.mu.Unlock()
 
-	log.Printf("✅ Class ended, all students disconnected, room state reset")
+	log.Printf("Class ended, all students disconnected, room state reset")
 }
 
 func handleLeaveClass(room *Room, peer *Peer, data interface{}) {
 	if peer.IsTeacher {
-		log.Printf("❌ Teacher tried to use leave class: %s", peer.ID)
+		log.Printf("Teacher used leave class: %s", peer.ID)
 		return
 	}
 
-	log.Printf("🚪 Student %s leaving class", peer.ID)
+	log.Printf("Student %s leaving class", peer.ID)
 
 	// Broadcast leave message to other peers
 	leaveMessage := Message{
@@ -615,7 +615,7 @@ func handleStartPoll(room *Room, peer *Peer, data interface{}) {
 
 func handlePollAnswer(room *Room, peer *Peer, data interface{}) {
 	if peer.IsTeacher {
-		log.Printf("❌ Teacher tried to answer poll: %s", peer.ID)
+		log.Printf("Teacher tried to answer poll: %s", peer.ID)
 		return
 	}
 
@@ -624,7 +624,7 @@ func handlePollAnswer(room *Room, peer *Peer, data interface{}) {
 	room.mu.RUnlock()
 
 	if poll == nil || !poll.IsActive {
-		log.Printf("❌ No active poll for answer from %s", peer.ID)
+		log.Printf("No active poll for answer from %s", peer.ID)
 		return
 	}
 
@@ -635,9 +635,9 @@ func handlePollAnswer(room *Room, peer *Peer, data interface{}) {
 	poll.Responses[peer.ID] = answer
 	poll.mu.Unlock()
 
-	log.Printf("📝 Student %s answered poll with: '%s' (correct answer: '%s')", peer.ID, answer, poll.CorrectAnswer)
+	log.Printf(" Student %s answered poll with: '%s' (correct answer: '%s')", peer.ID, answer, poll.CorrectAnswer)
 
-	// Send confirmation to student
+	// Send right/wrong answer to student
 	confirmMessage := Message{
 		Type: "poll-answer-received", Role: "system",
 		Data: map[string]interface{}{
@@ -725,33 +725,33 @@ func endPoll(room *Room, poll *Poll) {
 
 // Slide upload with persistence
 func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
-	log.Printf("📤 Slide upload request received")
-	
+	log.Printf("Slide upload request received")
+
 	u, err := currentUser(r)
 	if err != nil {
-		log.Printf("❌ Unauthorized slide upload attempt")
+		log.Printf("Unauthorized slide upload attempt")
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	
-	log.Printf("📤 User %d (%s) uploading slides", u.ID, u.Role)
+
+	log.Printf(" User %d (%s) uploading slides", u.ID, u.Role)
 
 	err = r.ParseMultipartForm(50 << 20)
 	if err != nil {
-		log.Printf("❌ File too large: %v", err)
+		log.Printf(" File too large: %v", err)
 		http.Error(w, "File too large", http.StatusBadRequest)
 		return
 	}
 	file, handler, err := r.FormFile("slides")
 	if err != nil {
-		log.Printf("❌ No file uploaded: %v", err)
+		log.Printf(" No file uploaded: %v", err)
 		http.Error(w, "No file uploaded", http.StatusBadRequest)
 		return
 	}
 	defer file.Close()
 
 	classID := r.FormValue("classId")
-	log.Printf("📤 Received classId: %s", classID)
+	log.Printf(" Received classId: %s", classID)
 	if classID == "" {
 		classID = "default"
 	}
@@ -770,11 +770,11 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(dst, file)
 
 	fileURL := fmt.Sprintf("/static/uploads/%s/%s", classID, filename)
-	
+
 	// Find the room where this teacher is currently active and get the class ID
-	var targetRoomID string = "main-classroom" // Default fallback
+	var targetRoomID string = "main-classroom" // Default fallback to main classroom
 	var currentClassID uint = 0
-	
+
 	roomsMu.RLock()
 	for roomID, room := range rooms {
 		room.mu.RLock()
@@ -788,24 +788,24 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	roomsMu.RUnlock()
 
-	log.Printf("📤 Uploading slide to room: %s, class: %d", targetRoomID, currentClassID)
+	log.Printf("Uploading slide to room: %s, class: %d", targetRoomID, currentClassID)
 
-	// If no active class found, create a new one for this teacher
+	// If no active class found then creating a new one for this teacher
 	if currentClassID == 0 {
-		log.Printf("📤 No active class found, creating new class for teacher %d", u.ID)
+		log.Printf(" No active class found, creating new class for teacher %d", u.ID)
 		class := Class{
 			Title:     fmt.Sprintf("Class Session - %s", time.Now().Format("Jan 2, 2006 3:04 PM")),
 			TeacherID: u.ID,
 			CreatedAt: time.Now(),
 		}
 		if err := db.Create(&class).Error; err != nil {
-			log.Printf("❌ Failed to create class: %v", err)
+			log.Printf("Failed to create class: %v", err)
 			http.Error(w, "Failed to create class", http.StatusInternalServerError)
 			return
 		}
 		currentClassID = class.ID
-		log.Printf("✅ Created new class %d for teacher %d", currentClassID, u.ID)
-		
+		log.Printf("Created new class %d for teacher %d", currentClassID, u.ID)
+
 		// Update the room with the new class ID
 		roomsMu.Lock()
 		if room, exists := rooms[targetRoomID]; exists {
@@ -831,14 +831,14 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 	// Ensure the class exists and is valid
 	var class Class
 	if err := db.First(&class, currentClassID).Error; err != nil {
-		log.Printf("❌ Invalid class ID %d: %v", currentClassID, err)
+		log.Printf("Invalid class ID %d: %v", currentClassID, err)
 		http.Error(w, "invalid class", http.StatusBadRequest)
 		return
 	}
 
 	// Save the slide data
 	if err := db.Create(&slideData).Error; err != nil {
-		log.Printf("❌ Failed to save slide data: %v", err)
+		log.Printf("Failed to save slide data: %v", err)
 		http.Error(w, "Failed to save slide data", http.StatusInternalServerError)
 		return
 	}
@@ -846,13 +846,13 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 	// Verify the slide was saved with the correct class ID
 	var savedSlide SlideData
 	if err := db.Preload("Class").First(&savedSlide, slideData.ID).Error; err != nil {
-		log.Printf("❌ Failed to verify saved slide: %v", err)
+		log.Printf(" Failed to verify saved slide: %v", err)
 	} else {
-		log.Printf("✅ Verified saved slide - ID: %d, ClassID: %d, RoomID: %s, URL: %s", 
+		log.Printf(" Verified saved slide - ID: %d, ClassID: %d, RoomID: %s, URL: %s",
 			savedSlide.ID, savedSlide.ClassID, savedSlide.RoomID, savedSlide.FileURL)
 	}
-	
-	log.Printf("✅ Successfully saved slide: %s (Class: %d, Room: %s)", slideData.FileName, slideData.ClassID, slideData.RoomID)
+
+	log.Printf(" Successfully saved slide: %s (Class: %d, Room: %s)", slideData.FileName, slideData.ClassID, slideData.RoomID)
 
 	// Broadcast to connected peers
 	roomsMu.RLock()
@@ -880,7 +880,7 @@ func handleSlideUpload(w http.ResponseWriter, r *http.Request) {
 		"fileName": handler.Filename,
 		"fileURL":  fileURL,
 	}
-	log.Printf("📤 Sending upload response: %+v", response)
+	log.Printf(" Sending upload response: %+v", response)
 	_ = json.NewEncoder(w).Encode(response)
 }
 
@@ -955,7 +955,7 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 					}
 					if err := db.Create(&class).Error; err == nil {
 						room.ClassID = class.ID
-						log.Printf("📚 Created new class with ID: %d", class.ID)
+						log.Printf(" Created new class with ID: %d", class.ID)
 					}
 				}
 				room.mu.Unlock()
@@ -982,7 +982,7 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 						if err := db.Create(&attendance).Error; err != nil {
 							log.Printf("Failed to record attendance: %v", err)
 						} else {
-							log.Printf("📝 Recorded attendance for student %d in class %d, room: %s", peer.UserID, classID, roomID)
+							log.Printf(" Recorded attendance for student %d in class %d, room: %s", peer.UserID, classID, roomID)
 						}
 					}
 				}
@@ -1177,36 +1177,36 @@ func main() {
 	}
 	// Auto-migrate database tables
 	db.AutoMigrate(&User{}, &Class{}, &SlideData{}, &Annotation{}, &ChatMessage{}, &ClassAttendance{})
-	
+
 	// Debug database state
 	var slideCount int64
 	db.Model(&SlideData{}).Count(&slideCount)
 	log.Printf("🔍 Current slide count in database: %d", slideCount)
-	
+
 	var classCount int64
 	db.Model(&Class{}).Count(&classCount)
 	log.Printf("🔍 Current class count in database: %d", classCount)
-	
+
 	// Create sample slide data for testing if none exists
 	if slideCount == 0 {
-		log.Printf("📤 Creating sample slide data for testing...")
-		
+		log.Printf(" Creating sample slide data for testing...")
+
 		// Get existing classes to associate slides with
 		var classes []Class
 		result := db.Find(&classes)
 		if result.Error != nil {
-			log.Printf("❌ Failed to fetch classes: %v", result.Error)
+			log.Printf(" Failed to fetch classes: %v", result.Error)
 		} else {
-			log.Printf("📚 Found %d classes in database", len(classes))
+			log.Printf(" Found %d classes in database", len(classes))
 		}
-		
+
 		for i, class := range classes {
 			if i >= 3 { // Only create slides for first 3 classes
 				break
 			}
-			
+
 			log.Printf("📤 Creating slide for class %d (Teacher: %d)", class.ID, class.TeacherID)
-			
+
 			sampleSlide := SlideData{
 				RoomID:      "main-classroom",
 				ClassID:     class.ID,
@@ -1217,19 +1217,19 @@ func main() {
 				UploadedBy:  class.TeacherID,
 				CreatedAt:   class.CreatedAt.Add(5 * time.Minute), // 5 minutes after class started
 			}
-			
+
 			if err := db.Create(&sampleSlide).Error; err != nil {
-				log.Printf("❌ Failed to create sample slide for class %d: %v", class.ID, err)
+				log.Printf("Failed to create sample slide for class %d: %v", class.ID, err)
 			} else {
-				log.Printf("✅ Created sample slide for class %d", class.ID)
-				
+				log.Printf("Created sample slide for class %d", class.ID)
+
 				// Verify it was actually saved
 				var count int64
 				db.Model(&SlideData{}).Where("class_id = ?", class.ID).Count(&count)
 				log.Printf("🔍 Verification: %d slides now exist for class %d", count, class.ID)
 			}
 		}
-		
+
 		// Final count check
 		db.Model(&SlideData{}).Count(&slideCount)
 		log.Printf("🔍 Final slide count after creation: %d", slideCount)
@@ -1382,18 +1382,18 @@ func handleDownloadSlides(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	classID := vars["classId"]
 
-	log.Printf("📥 Download request from student %d for class %s", u.ID, classID)
+	log.Printf(" Download request from student %d for class %s", u.ID, classID)
 
 	// Verify student attended this class
 	var attendance ClassAttendance
 	err = db.Preload("Class").Where("student_id = ? AND class_id = ?", u.ID, classID).First(&attendance).Error
 	if err != nil {
-		log.Printf("❌ Student %d attendance not found for class %s: %v", u.ID, classID, err)
+		log.Printf(" Student %d attendance not found for class %s: %v", u.ID, classID, err)
 		http.Error(w, "class not found or not attended", http.StatusNotFound)
 		return
 	}
 
-	log.Printf("📝 Found attendance for student %d in class %d (%s), room: %s", 
+	log.Printf(" Found attendance for student %d in class %d (%s), room: %s",
 		u.ID, attendance.ClassID, attendance.Class.Title, attendance.RoomID)
 
 	// Get slides by class ID with proper preloading
@@ -1404,7 +1404,7 @@ func handleDownloadSlides(w http.ResponseWriter, r *http.Request) {
 		Find(&slides).Error
 
 	if err != nil {
-		log.Printf("❌ Failed to fetch slides for class %d: %v", attendance.ClassID, err)
+		log.Printf("Failed to fetch slides for class %d: %v", attendance.ClassID, err)
 		http.Error(w, "failed to fetch slides", http.StatusInternalServerError)
 		return
 	}
@@ -1413,15 +1413,15 @@ func handleDownloadSlides(w http.ResponseWriter, r *http.Request) {
 
 	// If no slides found by class ID, try room ID (for backward compatibility with older classes)
 	if len(slides) == 0 && attendance.RoomID != "" {
-		log.Printf("🔍 No slides found for class %d, trying room %s as fallback", 
+		log.Printf("🔍 No slides found for class %d, trying room %s as fallback",
 			attendance.ClassID, attendance.RoomID)
-		
+
 		err = db.Where("room_id = ?", attendance.RoomID).
 			Order("slide_number ASC, created_at ASC").
 			Find(&slides).Error
-		
+
 		if err != nil {
-			log.Printf("⚠️ Error fetching slides by room ID: %v", err)
+			log.Printf(" Error fetching slides by room ID: %v", err)
 		} else if len(slides) > 0 {
 			// Update these slides with the correct class ID for future reference
 			for i := range slides {
@@ -1439,12 +1439,12 @@ func handleDownloadSlides(w http.ResponseWriter, r *http.Request) {
 		if _, err := os.Stat("." + slide.FileURL); err == nil {
 			validSlides = append(validSlides, slide)
 		} else {
-			log.Printf("⚠️ Slide file not found: %s", slide.FileURL)
+			log.Printf("Slide file not found: %s", slide.FileURL)
 		}
 	}
 
 	if len(validSlides) == 0 {
-		log.Printf("❌ No valid slides found for class %d", attendance.ClassID)
+		log.Printf("No valid slides found for class %d", attendance.ClassID)
 		http.Error(w, "no valid slides available for this class", http.StatusNotFound)
 		return
 	}
@@ -1457,13 +1457,13 @@ func handleDownloadSlides(w http.ResponseWriter, r *http.Request) {
 		"success":  true,
 		"classId":  attendance.ClassID,
 		"class":    attendance.Class,
-		"fileURL":  validSlides[0].FileURL, // For backward compatibility
+		"fileURL":  validSlides[0].FileURL,  // For backward compatibility
 		"fileName": validSlides[0].FileName, // For backward compatibility
 		"slides":   validSlides,
 	})
 
 	if err != nil {
-		log.Printf("❌ Error encoding response: %v", err)
+		log.Printf(" Error encoding response: %v", err)
 	}
 }
 

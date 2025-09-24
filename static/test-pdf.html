@@ -102,7 +102,7 @@
             statusDiv.innerHTML = `<div class="status ${type}">${message}</div>`;
         }
 
-        // --- UNIVERSAL FILE LOADER ---
+        //UNIVERSAL FILE LOADER
         async function loadFile(url) {
             try {
                 showStatus(`Loading file: ${url}`, 'info');
@@ -131,7 +131,7 @@
             }
         }
 
-        // --- PDF HANDLING ---
+        //PDF HANDLING
         async function loadPDF(url) {
             document.getElementById("csvContainer").innerHTML = "";
             const loadingTask = pdfjsLib.getDocument(url);
@@ -200,7 +200,7 @@
             img.src = url;
         }
 
-        // --- CSV HANDLING ---
+        //CSV HANDLING
         function loadCSV(text) {
             pdfDoc = null; // clear PDF state
             const canvas = document.getElementById("pdfCanvas");
